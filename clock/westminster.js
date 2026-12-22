@@ -1,43 +1,72 @@
-// ウェストミンスターの正時の旋律。各句の四音目のあとに一拍の間を置く。
-const towerLeadSeconds = 25;
-const towerStrikeInterval = 4.5;
-const towerDecay = 4.8;
+// からくりの進行表と鐘の音。音と動きは同じ進行表の秒数を使う。
+const E = 329.63, Gs = 415.30, Fs = 369.99, B = 246.94;
+const chimePhrases = [[E, Gs, Fs, B], [E, Fs, Gs, E], [Gs, E, Fs, B], [B, Fs, Gs, E]];
 
 function towerStrikeCount(hour) {
     return hour % 12 || 12;
 }
 
-function ringWestminster(context, onEnded, {hour = null, firstStrikeIn = towerLeadSeconds} = {}) {
-    const E = 329.63, Gs = 415.30, Fs = 369.99, B = 246.94;
-    const phrases = [[E, Gs, Fs, B], [E, Fs, Gs, E], [Gs, E, Fs, B], [B, Fs, Gs, E]];
-    const tower = hour !== null;
-    const beat = tower ? 1.20 : 0.67;
+/*
+ * notes: 旋律 / strikes: 大鐘 / enter: 左右の登場 / bow: おじぎ / close: 閉まり始め / end: 終わり
+ * hourAt: 毎正時に合わせる位置。大鐘の第一打、または演出の始まり。
+ */
+function makeClockScore(sound, hour, full) {
+    const score = { hour, full, notes: [], strikes: [], hourAt: 0, joinAt: 0 };
+    const melody = (phrases, start, beat) => phrases.forEach((phrase, bar) => phrase.forEach((pitch, i) => {
+        score.notes.push({ at: start + (bar * 5 + i) * beat, pitch, bell: [B, E, Fs, Gs].indexOf(pitch) });
+    }));
+    if (sound === 'bigben') {
+        const count = towerStrikeCount(hour);
+        const first = full ? 26.5 : 4.4;
+        // 短い版は何時でも約15秒以内。打数は減らさず間隔を詰める。
+        const interval = full ? 4.5 : Math.min(1.5, 8 / Math.max(1, count - 1));
+        if (full) melody(chimePhrases, 1.5, 1.2);
+        else melody([chimePhrases[3]], 1.2, 0.55);
+        for (let i = 0; i < count; i++) score.strikes.push(first + i * interval);
+        const last = score.strikes[count - 1];
+        score.enter = full ? [7, 13] : [0.9, 1.7];
+        score.bow = last + (full ? 1.7 : 1);
+        score.close = score.bow + (full ? 1.8 : 0.9);
+        score.end = score.close + 1.3;
+        score.hourAt = first;
+        score.ringScale = full ? 1 : 0.5;
+    } else if (sound === 'westminster') {
+        melody(chimePhrases, 1.2, 0.67);
+        Object.assign(score, { enter: [4.2, 7.6], bow: 14.2, close: 15.4, end: 16.7 });
+    } else {
+        [[1.2, 523.25], [2.8, 659.25], [3.55, 587.33], [5.25, 783.99], [6.4, 1046.5]].forEach(([at, pitch], i) => {
+            score.notes.push({ at, pitch, bell: i % 4, soft: true });
+        });
+        Object.assign(score, { enter: [1.8, 2.7], bow: 7.1, close: 8.1, end: 9.4 });
+    }
+    return score;
+}
+
+const bellSounds = {
+    // 低い唸り、打音の芯、短く消える金属音を別々に減衰させる。
+    chime: [[0.5, 0.052, 2.85], [1, 0.18, 2.6], [1.2, 0.046, 1.8], [2.005, 0.070, 1.35], [2.98, 0.035, 0.58], [4.17, 0.021, 0.24]],
+    great: [[0.5, 0.14, 4.8], [1, 0.22, 4.2], [1.2, 0.075, 3.2], [2.004, 0.092, 2.6], [2.97, 0.048, 1.45], [4.18, 0.025, 0.46]],
+    soft: [[1, 0.075, 0.85]]
+};
+
+// 進行表のfrom秒目から鳴らす。途中から始めたときは、過ぎた音を鳴らさない。戻り値は停止。
+function ringClockScore(context, score, from = 0, onEnded = () => {}) {
     const now = context.currentTime;
-    const firstStrike = now + firstStrikeIn;
-    const start = tower ? firstStrike - towerLeadSeconds : now + 0.03;
     const output = context.createGain();
     output.connect(context.destination);
-    // 低い唸り、打音の芯、短く消える金属音を別々に減衰させる。
-    const partials = [
-        { ratio: 0.5, level: 0.052, decay: 2.85 },
-        { ratio: 1, level: 0.18, decay: 2.6 },
-        { ratio: 1.2, level: 0.046, decay: 1.8 },
-        { ratio: 2.005, level: 0.070, decay: 1.35 },
-        { ratio: 2.98, level: 0.035, decay: 0.58 },
-        { ratio: 4.17, level: 0.021, decay: 0.24 }
-    ];
     const voices = new Set();
     let stopping = false;
-    function strike(pitch, at, spectrum) {
-        if (at < now - 0.005) return;
-        at = Math.max(at, now);
-        for (const { ratio, level, decay } of spectrum) {
+    function strike(at, pitch, spectrum, scale) {
+        if (at < from - 0.05) return;
+        const time = now + Math.max(0, at - from);
+        for (const [ratio, level, fullDecay] of spectrum) {
+            const decay = fullDecay * scale;
             const voice = context.createOscillator();
             const envelope = context.createGain();
             voice.frequency.value = pitch * ratio;
-            envelope.gain.setValueAtTime(0, at);
-            envelope.gain.linearRampToValueAtTime(level, at + 0.012);
-            envelope.gain.exponentialRampToValueAtTime(0.00005, at + decay);
+            envelope.gain.setValueAtTime(0, time);
+            envelope.gain.linearRampToValueAtTime(level, time + 0.012);
+            envelope.gain.exponentialRampToValueAtTime(0.00005, time + decay);
             voice.connect(envelope);
             envelope.connect(output);
             voices.add(voice);
@@ -50,31 +79,18 @@ function ringWestminster(context, onEnded, {hour = null, firstStrikeIn = towerLe
                     if (!stopping) onEnded();
                 }
             };
-            voice.start(at);
-            voice.stop(at + decay + 0.02);
+            voice.start(time);
+            voice.stop(time + decay + 0.02);
         }
     }
-    phrases.forEach((phrase, bar) => {
-        phrase.forEach((pitch, index) => strike(pitch, start + (bar * 5 + index) * beat, partials));
-    });
-    if (tower) {
-        const greatBell = [
-            {ratio: 0.5, level: 0.14, decay: towerDecay},
-            {ratio: 1, level: 0.22, decay: 4.2},
-            {ratio: 1.2, level: 0.075, decay: 3.2},
-            {ratio: 2.004, level: 0.092, decay: 2.6},
-            {ratio: 2.97, level: 0.048, decay: 1.45},
-            {ratio: 4.18, level: 0.025, decay: 0.46}
-        ];
-        for (let index = 0; index < towerStrikeCount(hour); index++) {
-            strike(E / 2, firstStrike + index * towerStrikeInterval, greatBell);
-        }
-    }
+    const scale = score.ringScale || 1;
+    for (const note of score.notes) strike(note.at, note.pitch, note.soft ? bellSounds.soft : bellSounds.chime, scale);
+    for (const at of score.strikes) strike(at, E / 2, bellSounds.great, scale);
     return () => {
         if (stopping) return;
         stopping = true;
-        const now = context.currentTime;
-        output.gain.setTargetAtTime(0, now, 0.006);
-        for (const voice of voices) voice.stop(now + 0.03);
+        const time = context.currentTime;
+        output.gain.setTargetAtTime(0, time, 0.006);
+        for (const voice of voices) voice.stop(time + 0.03);
     };
 }

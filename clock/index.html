@@ -17,7 +17,6 @@
             box-shadow:inset 0 0 8px rgba(255, 255, 255, 0.5), /* 内側に光を当てて「球体感」を出す */
         0 0 15px rgba(0, 0, 0, 0.6);             /* 外側に暗い影を落として「浮遊感」を出す */
 }
-        #golden-button.playing { display: none !important; }
 
         /* 設定ボタン */
         #config-btn { 
@@ -55,7 +54,7 @@
         .sched-item { display: flex; align-items: center; justify-content: space-between; background: rgba(255,255,255,0.05); padding: 2px 4px; border-radius: 3px; }
 
         .close-btn { width: 100%; min-height: 60px; margin: 15px 0; background: gold; border: none; font-weight: bold; font-size: 18px; cursor: pointer; color: #000; border-radius: 10px; }
-        .reset-btn { width: 100%; min-height: 33px; margin-top: 25px; background: #800; border: 1px solid #f55; color: #fff; font-size: 12px; cursor: pointer; border-radius: 8px; }
+        .reset-btn { width: 100%; min-height: 44px; flex-shrink: 0; margin: 64px 0 90px; background: transparent; border: 1px solid #a66; color: #fbb; font-size: 12px; cursor: pointer; border-radius: 8px; }
         
         #vid-list { font-size: 14px; color: #ccc; margin-top: 15px; background: #222; padding: 10px; border-radius: 8px; line-height: 1.6; }
         .vid-item { border-bottom: 1px solid #333; padding: 5px 0; }
@@ -63,15 +62,16 @@
         hr { border: 0; border-top: 1px solid #444; margin: 20px 0; }
         input[type="file"] { font-size: 14px; padding: 10px 0; width: 100%; }
     </style>
-    <link rel="stylesheet" href="clock-show.css?v=3">
+    <link rel="stylesheet" href="clock-show.css?v=4">
 </head>
-<body onmousedown="initAudio()">
+<body onmousedown="initAudio()" onclick="initAudio()" onkeydown="initAudio()">
     <div style="display:none;">
         <img id="source-img">
         <video id="source-vid" playsinline muted></video>
     </div>
     <canvas id="clockCanvas"></canvas>
     <button type="button" id="golden-button" onclick="playManual()" aria-label="からくりを みる"><span id="clock-hint" hidden>おしてみて</span></button>
+    <div id="next-show" hidden></div>
     <div id="config-btn" onclick="togglePanel()">⚙</div>
 
     <div id="panel" class="hidden">
@@ -102,8 +102,6 @@
             <div class="ctrl">枠色: <input type="color" id="colorFrame" onchange="updateBaseConfig()"></div>
             <div class="ctrl">数字色: <input type="color" id="colorText" onchange="updateBaseConfig()"></div>
             <div class="ctrl">針色: <input type="color" id="colorHand" onchange="updateBaseConfig()"></div>
-            <hr>
-            <button class="reset-btn" onclick="resetAllData()">⚠️ 全データをリセットする</button>
         </div>
 
         <div id="tab-media" class="tab-content hidden">
@@ -139,16 +137,21 @@
                     <small id="tower-duration"></small>
                 </div>
                 <button id="chime-preview" type="button">時報を試聴</button>
-                <small>時報にするには、鳴らしたい時刻で「内蔵からくり」を選びます。</small>
+                <small>毎正時は全編、金色のボタンでは短い版が動きます。音は、時計を開いて一度画面にふれると鳴ります。</small>
             </fieldset>
+            <div class="sched-bulk">
+                <button type="button" onclick="setAllSchedule(true)">7時〜20時に動かす</button>
+                <button type="button" onclick="setAllSchedule(false)">すべて「なし」</button>
+            </div>
             <div id="schedGrid" class="sched-grid"></div>
         </div>
         
         <button class="close-btn" onclick="togglePanel()">設定を閉じる</button>
+        <button class="reset-btn" onclick="resetAllData()">この時計の設定と動画を消して、最初の状態に戻す</button>
     </div>
 
-    <script src="westminster.js?v=2"></script>
-    <script src="hill-dial.js?v=1"></script>
+    <script src="westminster.js?v=3"></script>
+    <script src="hill-dial.js?v=2"></script>
     <script>
         let db, audioCtx;
         const canvas = document.getElementById('clockCanvas');
@@ -163,8 +166,10 @@
         let currentPattern = parseInt(localStorage.getItem('clock_v33_pattern') || '1');
         let patternNames = JSON.parse(localStorage.getItem('clock_v33_pnames')) || ['パターン1', 'パターン2', 'パターン3'];
 
+        // 朝7時から夜8時まで、毎正時に内蔵からくりを動かす。
+        function daytimeSchedule() { return Array.from({length: 24}, (_, h) => h >= 7 && h <= 20 ? 'hill' : 0); }
         function defaultConfig() {
-            return { chimeSound: 'bigben', shape: 'circle', handDesign: 'standard', indexType: 'roman', schedule: Array(24).fill(0), colorFrame: '#d4af37', colorText: '#ffffff', colorHand: '#ffffff' };
+            return { scheduleSet: true, chimeSound: 'bigben', shape: 'circle', handDesign: 'standard', indexType: 'roman', schedule: daytimeSchedule(), colorFrame: '#d4af37', colorText: '#ffffff', colorHand: '#ffffff' };
         }
         function defaultMap() { return { layer0: { s: 1.0, x: 0, y: 0 } }; }
 
@@ -172,7 +177,12 @@
         function mapKey(n) { return 'clock_v33_map_p' + (n || currentPattern); }
 
         function loadConfig() {
-            return Object.assign(defaultConfig(), JSON.parse(localStorage.getItem(cfgKey())));
+            const saved = JSON.parse(localStorage.getItem(cfgKey()));
+            const loaded = Object.assign(defaultConfig(), saved);
+            // 旧版の初期値（全時刻なし）のままなら、一度だけ新しい初期値へ移す。
+            if (saved && !saved.scheduleSet && !(saved.schedule || []).some(Boolean)) loaded.schedule = daytimeSchedule();
+            loaded.scheduleSet = true;
+            return loaded;
         }
 
         let config = loadConfig();
@@ -199,20 +209,34 @@
             handImages.crystal_minute = new Image(); handImages.crystal_minute.src = 'crystal（分針デザイン）.png';
         }
 
+        // 高精細画面では画素を増やし、描画の座標はCSSの大きさのまま扱う。
+        let pixelRatio = 1, viewW = 0, viewH = 0;
+        function resizeCanvas() {
+            pixelRatio = Math.min(window.devicePixelRatio || 1, 3);
+            viewW = window.innerWidth; viewH = window.innerHeight;
+            canvas.width = Math.round(viewW * pixelRatio); canvas.height = Math.round(viewH * pixelRatio);
+            canvas.style.width = viewW + 'px'; canvas.style.height = viewH + 'px';
+        }
+
         function init() {
-            window.addEventListener('resize', () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; });
+            window.addEventListener('resize', resizeCanvas);
             window.dispatchEvent(new Event('resize'));
             loadHandImages();
             fillUI(); renderSchedule(); updatePatternButtons();
             requestAnimationFrame(drawLoop);
             setInterval(checkSchedule, 1000);
+            checkSchedule();
         }
 
         function initAudio() {
             const Audio = window.AudioContext || window.webkitAudioContext;
             if (!Audio) return;
-            if (!audioCtx) audioCtx = new Audio();
+            if (!audioCtx) {
+                audioCtx = new Audio();
+                audioCtx.onstatechange = () => { soundShow(); refreshNextShow(); };
+            }
             if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+            soundShow();
         }
 
         /* --- プレビューロジック（保護） --- */
@@ -264,8 +288,10 @@
 
         /* --- 描画ループ --- */
         function drawLoop() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            const cx = canvas.width / 2; const cy = canvas.height / 2;
+            if (pixelRatio !== Math.min(window.devicePixelRatio || 1, 3)) resizeCanvas();
+            ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+            ctx.clearRect(0, 0, viewW, viewH);
+            const cx = viewW / 2; const cy = viewH / 2;
             const baseR = Math.min(cx, cy) * 0.8;
 
             ctx.save();
@@ -286,9 +312,8 @@
                 ctx.drawImage(sourceImg, background.x, background.y, w, h);
             }
 
-            if (!isPlayingVid && !isPreviewMode && (!background || showStarted !== null)) {
-                const elapsed = showStarted === null ? 0 : (performance.now() - showStarted) / 1000;
-                drawHillDial(ctx, baseR, config.shape, elapsed, background, motion.matches);
+            if (!isPlayingVid && !isPreviewMode && (!background || show)) {
+                drawHillDial(ctx, baseR, config.shape, show, showElapsed(), background, motion.matches);
             }
             if (isPreviewMode && previewImage && !isPlayingVid) {
                 const mv = mediaMap[currentTarget] || { s:1, x:0, y:0 };
@@ -337,7 +362,7 @@
             else if (config.shape === 'octagon') { ctx.moveTo(baseR*Math.cos(22.5*Math.PI/180), baseR*Math.sin(22.5*Math.PI/180)); for(let i=1;i<8;i++){ const a=(i*45+22.5)*Math.PI/180; ctx.lineTo(baseR*Math.cos(a),baseR*Math.sin(a)); } ctx.closePath(); }
             else if (config.shape === 'square') ctx.rect(-baseR, -baseR, baseR * 2, baseR * 2);
             ctx.strokeStyle = config.colorFrame; ctx.lineWidth = baseR * 0.04;
-            ctx.shadowBlur = 10; ctx.shadowColor = config.colorFrame;
+            ctx.shadowBlur = 10 * pixelRatio; ctx.shadowColor = config.colorFrame;
             ctx.stroke();
             if (config.indexType !== 'none') {
                 ctx.fillStyle = config.colorText; ctx.font = `bold ${baseR * 0.11}px serif`;
@@ -390,7 +415,7 @@
 
         function drawHand(deg, len, w, col, d, handType) {
             ctx.save(); ctx.rotate(deg*Math.PI/180); ctx.strokeStyle = ctx.fillStyle = col; ctx.lineWidth = w; ctx.lineCap = "round";
-            ctx.shadowBlur = 3; ctx.shadowColor = /^#(?:0{6}|0{3})$/i.test(col) ? '#fff' : '#231c24';
+            ctx.shadowBlur = 3 * pixelRatio; ctx.shadowColor = /^#(?:0{6}|0{3})$/i.test(col) ? '#fff' : '#231c24';
             ctx.beginPath();
             if(d==='spade'){
                 // ── スペード針：球(ピボット)→細軸→節→スペード頭 ──
@@ -421,7 +446,7 @@
             else if(d==='crystal'){
                 // ── クリスタル針：左錘→軸→4宝石クロス→水晶先端 ──
                 const isHour = handType === 'hour';
-                ctx.shadowBlur = 14; ctx.shadowColor = col;
+                ctx.shadowBlur = 14 * pixelRatio; ctx.shadowColor = col;
                 const cwLen  = len * 0.13;                       // 左錘の長さ
                 const crossX = len * (isHour ? 0.47 : 0.49);    // クロス位置
                 const gemR   = w * (isHour ? 3.8 : 3.2);        // 宝石サイズ
@@ -477,13 +502,14 @@
 
         const clockHint = document.getElementById('clock-hint');
         const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-        let showStarted = null;
-        let lastScheduleHour = null;
+        let show = null;          // 進行中の進行表
+        let showStarted = 0;
+        let handledHour = null;   // 開始済み・停止済みの正時
+        let lastVideoHour = null;
         const goldenButton = document.getElementById('golden-button');
         const hintKey = 'clock_v33_manual_tried';
         clockHint.hidden = localStorage.getItem(hintKey) === '1';
         let showTimer;
-        let chimes = [];
         let selectingVideo = false;
 
         const soundChoice = document.getElementById('chime-sound');
@@ -491,7 +517,6 @@
         const towerHour = document.getElementById('tower-hour');
         for (let hour = 1; hour <= 12; hour++) towerHour.add(new Option(hour + '時', String(hour)));
         towerHour.value = String(towerStrikeCount(new Date().getHours()));
-        let lastTowerArm = null;
         let stopBell = null;
         let previewingBell = false;
 
@@ -506,106 +531,118 @@
             const tower = soundChoice.value === 'bigben';
             document.getElementById('tower-preview').hidden = !tower;
             const count = Number(towerHour.value);
-            const seconds = Math.round(towerLeadSeconds + (count - 1) * towerStrikeInterval + towerDecay);
+            const seconds = Math.round(makeClockScore('bigben', count, true).end);
             document.getElementById('tower-duration').textContent = '旋律のあとに大鐘が' + count + '回。余韻まで約' + seconds + '秒。';
             chimePreview.textContent = stopBell ? '鐘を止める' : tower ? '時報を試聴' : '学校のチャイムを試聴';
         }
         towerHour.onchange = () => { if (previewingBell) resetBell(); refreshBellControls(); };
 
-        function playBell(preview, options) {
+        function playBell(preview, score, from) {
             resetBell();
             if (!audioCtx || document.hidden) return;
             previewingBell = preview;
-            stopBell = ringWestminster(audioCtx, () => {
+            stopBell = ringClockScore(audioCtx, score, from, () => {
                 stopBell = null;
                 resetBell();
-            }, options);
+            });
             refreshBellControls();
         }
 
         soundChoice.onchange = () => {
-            lastTowerArm = null;
+            finishShow();
             resetBell();
             config.chimeSound = soundChoice.value;
             saveCurrentPattern();
         };
         chimePreview.onclick = () => {
-            if (stopBell) return resetBell();
+            if (stopBell) { finishShow(); return resetBell(); }
             initAudio();
-            if (showStarted !== null) finishShow();
-            if (!isPlayingVid && !selectingVideo) playBell(true, {hour: soundChoice.value === 'bigben' ? Number(towerHour.value) : null});
+            finishShow();
+            if (!isPlayingVid && !selectingVideo) playBell(true, makeClockScore(soundChoice.value, Number(towerHour.value), true), 1);
         };
 
-        function finishShow() {
-            clearTimeout(showTimer);
-            showStarted = null;
-            goldenButton.classList.remove('playing');
-            for (const note of chimes) note.stop();
-            chimes = [];
+        function showElapsed() { return show ? (performance.now() - showStarted) / 1000 : 0; }
+
+        function setPlaying(playing) {
+            goldenButton.classList.toggle('playing', playing);
+            goldenButton.setAttribute('aria-label', playing ? 'からくりを とめる' : 'からくりを みる');
+            clockHint.textContent = playing ? 'とめる' : 'おしてみて';
+            clockHint.hidden = !playing && localStorage.getItem(hintKey) === '1';
+            refreshNextShow();
         }
 
-        function playClockShow(towerScheduled = false) {
-            if (showStarted !== null || isPlayingVid || document.hidden) return;
-            showStarted = performance.now();
+        // 音が使えるようになった時点の位置から、進行中の演出に音を付ける。
+        function soundShow() {
+            if (show && !show.stopped && !stopBell && audioCtx?.state === 'running') playBell(false, show, showElapsed());
+        }
+
+        function startShow(score, from = 0) {
+            if (show || isPlayingVid || selectingVideo || document.hidden) return false;
+            resetBell();
+            score.joinAt = from;
+            show = score;
+            showStarted = performance.now() - from * 1000;
             isPreviewMode = false;
             updatePreviewBtn();
-            goldenButton.classList.add('playing');
-            showTimer = setTimeout(finishShow, 8000);
-            if (towerScheduled) return;
+            setPlaying(true);
+            showTimer = setTimeout(finishShow, (score.end - from) * 1000);
+            soundShow();
+            return true;
+        }
+
+        function finishShow() {
+            if (!show) return;
+            clearTimeout(showTimer);
+            show = null;
             resetBell();
-            if (!audioCtx) return;
-            if (config.chimeSound === 'bigben') {
-                playBell(false, {hour: new Date().getHours()});
-                return;
-            }
-            if (config.chimeSound === 'westminster') {
-                playBell(false);
-                return;
-            }
-            const start = audioCtx.currentTime;
-            for (const [offset, pitch] of [[.15, 523.25], [1.8, 659.25], [2.55, 587.33], [4.25, 783.99], [5.4, 1046.5]]) {
-                const note = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                const at = start + offset;
-                note.frequency.value = pitch;
-                gain.gain.setValueAtTime(.0001, at);
-                gain.gain.exponentialRampToValueAtTime(.075, at + .02);
-                gain.gain.exponentialRampToValueAtTime(.0001, at + .85);
-                note.connect(gain);
-                gain.connect(audioCtx.destination);
-                note.onended = () => { note.disconnect(); gain.disconnect(); };
-                note.start(at);
-                note.stop(at + .86);
-                chimes.push(note);
-            }
+            setPlaying(false);
+        }
+
+        // 音を止め、その場から扉を閉める。
+        function stopShow() {
+            if (!show || show.stopped) return;
+            const now = showElapsed();
+            resetBell();
+            show.stopped = true;
+            if (now >= show.close) return;
+            show.strikes = show.strikes.filter(at => at <= now);
+            show.notes = show.notes.filter(note => note.at <= now);
+            show.bow = 1e9;
+            show.close = now;
+            show.end = now + 1.3;
+            clearTimeout(showTimer);
+            showTimer = setTimeout(finishShow, 1300);
         }
 
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
-                if (lastTowerArm > Date.now()) lastTowerArm = null;
+                // 戻ったときに正時の演出が続いていれば、途中から見られる。
+                if (show?.full && !show.stopped) handledHour = null;
+                finishShow();
                 resetBell();
-                if (showStarted !== null) finishShow();
-            }
+            } else checkSchedule();
         });
 
         async function playManual() {
-            if (isPlayingVid || selectingVideo || showStarted !== null) return;
+            if (selectingVideo) return;
+            if (isPlayingVid) return stopVideo();
+            if (show) return stopShow();
             selectingVideo = true;
             try {
                 initAudio();
             } catch {
                 // 音声が使えない端末でも小窓は動かす。
             }
-            clockHint.hidden = true;
             localStorage.setItem(hintKey, '1');
+            clockHint.hidden = true;
             const mediaDb = await mediaReady;
             if (!mediaDb) {
                 selectingVideo = false;
-                playClockShow();
+                startShow(makeClockScore(config.chimeSound, new Date().getHours(), false));
                 return;
             }
             const query = mediaDb.transaction("media").objectStore("media").getAllKeys();
-            query.onerror = () => { selectingVideo = false; playClockShow(); };
+            query.onerror = () => { selectingVideo = false; startShow(makeClockScore(config.chimeSound, new Date().getHours(), false)); };
             query.onsuccess = e => {
                 selectingVideo = false;
                 if (isPlayingVid || document.hidden) return;
@@ -614,7 +651,7 @@
                 const slots = e.target.result
                     .filter(k => k.startsWith('vid_') && k.endsWith(suffix))
                     .map(k => k.slice(0, -suffix.length));
-                if (!slots.length) return playClockShow();
+                if (!slots.length) return startShow(makeClockScore(config.chimeSound, new Date().getHours(), false));
                 // レア動画(vid_7, vid_8)は通常の1/5の確率
                 const weighted = [];
                 slots.forEach(slot => {
@@ -626,9 +663,10 @@
             };
         }
 
+        let stopVideo = () => {};
         // slot = "vid_1" など。DBキーはパターン付き（vid_1_p1 など）
         function startVid(slot) {
-            if (selectingVideo || isPlayingVid || showStarted !== null || document.hidden) return;
+            if (selectingVideo || isPlayingVid || show || document.hidden) return;
             selectingVideo = true;
             const pattern = currentPattern;
             const dbKey = slot + '_p' + pattern;
@@ -640,17 +678,18 @@
                     if(!mediaMap[slot]) mediaMap[slot] = { s:1, x:0, y:0 };
                     currentTarget = slot; isPlayingVid = true; isPreviewMode = false;
                     resetBell();
-                    goldenButton.classList.add('playing');
+                    setPlaying(true);
                     const url = URL.createObjectURL(e.target.result.data);
                     const finish = () => {
                         if (sourceVid.src !== url) return;
                         sourceVid.onended = sourceVid.onerror = null;
                         isPlayingVid = false; currentTarget = 'layer0';
-                        goldenButton.classList.remove('playing');
+                        setPlaying(false);
                         sourceVid.removeAttribute('src');
                         sourceVid.load();
                         URL.revokeObjectURL(url);
                     };
+                    stopVideo = finish;
                     sourceVid.onended = sourceVid.onerror = finish;
                     sourceVid.src = url;
                     sourceVid.muted = false;
@@ -706,7 +745,7 @@
         }
 
         function loadPattern(n) {
-            lastTowerArm = null;
+            finishShow();
             resetBell();
             saveCurrentPattern();
             currentPattern = n;
@@ -775,7 +814,8 @@
 
         function togglePanel() {
             if (previewingBell) resetBell();
-            document.getElementById('panel').classList.toggle('hidden'); 
+            document.getElementById('panel').classList.toggle('hidden');
+            document.body.classList.toggle('panel-open');
             if(document.getElementById('panel').classList.contains('hidden')) { isPreviewMode = false; } else initAudio();
         }
 
@@ -801,59 +841,71 @@
                 for (let slot=1; slot<=8; slot++) select.add(new Option('動画 ' + slot, String(slot)));
                 select.value = String(config.schedule[h] || 0);
                 select.onchange = () => {
-                    if (lastTowerArm > Date.now() && new Date(lastTowerArm).getHours() === h) {
-                        lastTowerArm = null;
-                        resetBell();
-                    }
+                    if (show?.full && show.hour === h) finishShow();
                     config.schedule[h] = select.value === 'hill' ? 'hill' : Number(select.value);
                     saveCurrentPattern();
+                    refreshNextShow();
                 };
                 d.append(label, select);
                 g.appendChild(d);
             }
         }
 
-        function checkSchedule() {
+        function setAllSchedule(on) {
+            if (show?.full) finishShow();
+            config.schedule = on ? daytimeSchedule() : Array(24).fill(0);
+            saveCurrentPattern();
+            renderSchedule();
+            refreshNextShow();
+        }
+
+        const nextShow = document.getElementById('next-show');
+        function refreshNextShow() {
             const now = new Date();
-            const hour = now.getHours();
-            if (document.hidden) return;
-            const untilNextHour = 3600 - now.getMinutes()*60 - now.getSeconds() - now.getMilliseconds()/1000;
-            // 一秒ごとの検査で少し早めに音を予約し、大鐘の第一打を端末の正時に合わせる。
-            if (config.chimeSound === 'bigben' && untilNextHour <= towerLeadSeconds + 1) {
-                const boundary = now.getTime() + Math.round(untilNextHour * 1000);
-                const nextHour = new Date(boundary).getHours();
-                if (nextHour >= 6 && config.schedule[nextHour] === 'hill' && lastTowerArm !== boundary &&
-                    audioCtx?.state === 'running' && !isPlayingVid && !selectingVideo && showStarted === null && !stopBell) {
-                    playBell(false, {hour: nextHour, firstStrikeIn: untilNextHour});
-                    lastTowerArm = boundary;
-                }
+            let text = '';
+            for (let ahead = 1; ahead <= 24 && !text; ahead++) {
+                const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + ahead);
+                const hour = at.getHours();
+                if (!config.schedule[hour]) continue;
+                const minutes = Math.ceil((at - now) / 60000);
+                if (minutes <= 1) text = 'まもなく からくりが うごくよ';
+                else if (minutes <= 60) text = 'つぎの からくりまで あと' + minutes + '分';
+                else text = 'つぎの からくりは ' + (hour < 12 ? '午前' : '午後') + (hour % 12) + '時';
             }
-            if (hour < 6 || now.getMinutes() !== 0 || now.getSeconds() > 1) return;
-            const stamp = Math.floor(now.getTime() / 3600000);
-            if (stamp === lastScheduleHour) return;
-            lastScheduleHour = stamp;
-            if (showStarted !== null || isPlayingVid || selectingVideo) return;
-            const slot = config.schedule[hour];
-            if (slot === 'hill' && config.chimeSound === 'bigben') {
-                const boundary = now.getTime() - now.getSeconds()*1000 - now.getMilliseconds();
-                if (lastTowerArm !== boundary && audioCtx?.state === 'running') {
-                    playBell(false, {hour, firstStrikeIn: 0});
-                }
-                playClockShow(true);
-            } else if (slot === 'hill') playClockShow();
-            else if (slot > 0 && db) startVid('vid_' + slot);
+            if (text && audioCtx?.state !== 'running') text += '\n画面にふれると 音もなります';
+            if (nextShow.textContent !== text) nextShow.textContent = text;
+            nextShow.hidden = !text || !!show || isPlayingVid;
+        }
+
+        function checkSchedule() {
+            refreshNextShow();
+            if (document.hidden) return;
+            const now = new Date();
+            const thisHour = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()).getTime();
+            // 大鐘の第一打が正時になるよう、旋律のぶん早く始める。途中で開いたときは途中から。
+            for (const boundary of [thisHour, thisHour + 3600000]) {
+                const hour = new Date(boundary).getHours();
+                if (config.schedule[hour] !== 'hill' || handledHour === boundary) continue;
+                const score = makeClockScore(config.chimeSound, hour, true);
+                const from = (now.getTime() - boundary) / 1000 + score.hourAt;
+                if (from >= 0 && from < score.bow - 3 && startShow(score, from)) handledHour = boundary;
+            }
+            const slot = config.schedule[now.getHours()];
+            if (!(slot > 0) || now.getTime() - thisHour > 2000 || lastVideoHour === thisHour) return;
+            lastVideoHour = thisHour;
+            if (db) startVid('vid_' + slot);
         }
 
         // ① 新機能：データ一括消去
         function resetAllData() {
-            if(confirm("登録した画像、動画、全パターンの設定をすべて消去して初期状態に戻しますか？")) {
-                localStorage.clear();
-                const req = indexedDB.deleteDatabase("KarakuriDB_v33");
-                req.onsuccess = () => {
-                    alert("すべてのデータを消去しました。再読み込みします。");
-                    location.reload();
-                };
-            }
+            if (!confirm("この時計に登録した画像・動画と、3つのパターンの設定を消して最初の状態に戻しますか？")) return;
+            // 同じ住所にあるほかの遊びの保存データには触れない。
+            Object.keys(localStorage).filter(key => key.startsWith('clock_v33_')).forEach(key => localStorage.removeItem(key));
+            if (db) db.close();
+            const req = indexedDB.deleteDatabase("KarakuriDB_v33");
+            req.onsuccess = () => location.reload();
+            req.onerror = () => { alert("動画と画像を消せませんでした。もう一度お試しください。"); location.reload(); };
+            req.onblocked = () => alert("ほかのタブで開いているこの時計を閉じると、消去が終わります。");
         }
 
         init();
