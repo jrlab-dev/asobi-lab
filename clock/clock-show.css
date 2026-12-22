@@ -54,3 +54,32 @@
     font: inherit;
 }
 .chime-settings button { color: #221b0c; background: #f0d396; border: 0; border-radius: 6px; cursor: pointer; }
+.sched-bulk { display: flex; gap: 8px; margin-bottom: 10px; }
+.sched-bulk button { flex: 1; min-height: 44px; color: #fff; background: #333; border: 1px solid #85754a; border-radius: 6px; cursor: pointer; }
+/* 演出中は停止ボタン */
+#golden-button.playing { background: radial-gradient(circle, #5b4a30, #2a2117); }
+#golden-button.playing::after {
+    content: "";
+    position: absolute;
+    inset: 32%;
+    background: #ffe9ad;
+    border-radius: 2px;
+}
+#next-show {
+    position: absolute;
+    bottom: calc(50% + 40vmin + 22px);
+    left: 0;
+    right: 0;
+    color: #d9c998;
+    font: 500 14px/1.7 system-ui, sans-serif;
+    text-align: center;
+    white-space: pre-line;
+    pointer-events: none;
+}
+@media (min-aspect-ratio: 4/5) {
+    #next-show { left: 14px; right: auto; bottom: 14px; max-width: calc(50vw - 40vmin - 24px); min-width: 120px; font-size: 13px; text-align: left; }
+}
+/* 半透明の設定画面に、下の文字とボタンを透けさせない */
+.panel-open #next-show, .panel-open #golden-button { visibility: hidden; }
+.sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+.sched-grid select { width: 100%; font-size: 13px; }
