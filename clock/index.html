@@ -62,7 +62,7 @@
         hr { border: 0; border-top: 1px solid #444; margin: 20px 0; }
         input[type="file"] { font-size: 14px; padding: 10px 0; width: 100%; }
     </style>
-    <link rel="stylesheet" href="clock-show.css?v=4">
+    <link rel="stylesheet" href="clock-show.css?v=5">
 </head>
 <body onmousedown="initAudio()" onclick="initAudio()" onkeydown="initAudio()">
     <div style="display:none;">
@@ -72,6 +72,7 @@
     <canvas id="clockCanvas"></canvas>
     <button type="button" id="golden-button" onclick="playManual()" aria-label="からくりを みる"><span id="clock-hint" hidden>おしてみて</span></button>
     <div id="next-show" hidden></div>
+    <a id="make-link" href="make/">じぶんの とけいを つくる</a>
     <div id="config-btn" onclick="togglePanel()">⚙</div>
 
     <div id="panel" class="hidden">

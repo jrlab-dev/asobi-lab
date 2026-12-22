@@ -83,3 +83,21 @@
 .panel-open #next-show, .panel-open #golden-button { visibility: hidden; }
 .sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 .sched-grid select { width: 100%; font-size: 13px; }
+
+/* 組み立てゲームへの入口。設定画面より下に置く */
+#make-link {
+    position: absolute;
+    top: 20px;
+    left: 16px;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    color: #2c2110;
+    background: #f0d396;
+    border-radius: 22px;
+    font: 700 14px/1.3 system-ui, sans-serif;
+    text-decoration: none;
+}
+#make-link:focus-visible { outline: 3px solid white; outline-offset: 3px; }
