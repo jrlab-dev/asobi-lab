@@ -24,6 +24,7 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* 読めない保存は使わない */ }
 let clocks = (Array.isArray(saved.clocks) ? saved.clocks : []).filter((d) => d && d.id).map(tidy);
 let found = (Array.isArray(saved.found) ? saved.found : []).filter((id) => Object.hasOwn(SECRETS, id));
+let taken = (Array.isArray(saved.taken) ? saved.taken : []).filter((id) => typeof id === 'string');
 let design = tidy(saved.draft), dirty = Boolean(saved.dirty);
 let shown = clocks.find((d) => d.id === saved.shown) || null;
 let view = 'build', back = 'build', tab = 'parts', slot = SLOT_KEYS.find((k) => !design.slots[k]) || 'top', chip = 'body', page = 0;
@@ -31,7 +32,7 @@ let show = null, startedAt = 0, silence = null, audio = null, handledHour = '', 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 function save() {
-  try { localStorage.setItem(STORE, JSON.stringify({ clocks, found, draft: design, dirty, shown: shown && shown.id })); return true; }
+  try { localStorage.setItem(STORE, JSON.stringify({ clocks, found, taken, draft: design, dirty, shown: shown && shown.id })); return true; }
   catch { say('ほぞん できませんでした。ブラウザの せっていを たしかめてください。'); return false; }
 }
 function change(edit) { edit(); dirty = true; save(); refresh(); }
@@ -59,7 +60,7 @@ function toggle() { if (show) { if (view === 'show') handledHour = hourKey(new D
 const hourKey = (d) => `${d.toDateString()} ${d.getHours()}`;
 function say(text, special) { const c = $('caption'); if (c.textContent !== text) c.textContent = text; c.hidden = !text; c.classList.toggle('found', Boolean(special)); }
 function buttons() {
-  for (const id of ['run', 'display-run']) { $(id).textContent = show ? 'とめる' : 'うごかす'; $(id).classList.toggle('stop', Boolean(show)); }
+  for (const id of ['run', 'display-run', 'stand-run']) { $(id).textContent = show ? 'とめる' : 'うごかす'; $(id).classList.toggle('stop', Boolean(show)); }
   $('keep').disabled = Boolean(show);
 }
 function narrate(t) {
@@ -99,18 +100,28 @@ function measure() {
   slotButtons();
 }
 new ResizeObserver(measure).observe($('stage'));
-function frame() {
+let drawnAt = 0;
+function frame(at) {
   requestAnimationFrame(frame);
   if (view === 'shelf' || document.hidden || !fit.w) return;
+  // 置き時計は長く開くので、演出がない間は描く回数を減らす。
+  if (standing && !show && at - drawnAt < 45) return;
+  drawnAt = at;
   const now = new Date(), d = current(); hourly(now);
   let t = show ? elapsed() : 0;
   if (show && t >= show.end) { stop(); t = 0; }
   if (show) narrate(t);
   if (view === 'show') { const text = show ? ' ' : nextText(now); if ($('display-next').textContent !== text) $('display-next').textContent = text; }
   pen.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0);
-  drawRoom(pen, fit.w, fit.h, fit, d.body, now);
-  pen.translate(fit.x, fit.y); pen.scale(fit.s, fit.s);
+  // 同じ絵が画面に焼きつかないよう、置き時計は1分ごとに少しだけずらす。
+  const m = standing ? now.getMinutes() : 0, shift = standing ? { ...fit, x: fit.x + Math.sin(m * 1.7) * 5, y: fit.y + Math.cos(m * 2.3) * 5 } : fit;
+  drawRoom(pen, fit.w, fit.h, shift, d.body, now);
+  pen.translate(shift.x, shift.y); pen.scale(fit.s, fit.s);
   drawClock(pen, d, now, show, t, calm.matches);
+  if (standing) {
+    if (!show && (now.getHours() >= 21 || now.getHours() < 6)) { pen.setTransform(fit.dpr, 0, 0, fit.dpr, 0, 0); pen.fillStyle = 'rgba(8,8,22,.55)'; pen.fillRect(0, 0, fit.w, fit.h); }
+    const silent = !audio || audio.state !== 'running'; if ($('stand-sound').hidden === silent) $('stand-sound').hidden = !silent;
+  }
 }
 function picture(w, h, paint, scale = 2) { const c = el('canvas', { width: w * scale, height: h * scale }); const p = c.getContext('2d'); p.scale(scale, scale); paint(p); c.setAttribute('aria-hidden', 'true'); return c; }
 // 見本の絵。幕や扉を開けた姿にする。
@@ -247,6 +258,7 @@ const counts = () => { $('secret-count').textContent = `${found.length}/${Object
 
 // 画面
 function go(next) {
+  if (next !== 'show') unstand();
   hush(); stop(); view = next; document.body.dataset.view = next; handledHour = '';
   (next === 'show' ? $('display-next').parentNode : $('tools')).append($('caption'));
   if (next === 'show') $('display-name').textContent = shown.name;
@@ -301,5 +313,5 @@ addEventListener('storage', (e) => {
   if (shown && shown.id) shown = clocks.find((d) => d.id === shown.id) || shown;
   counts(); if (view === 'shelf') fillShelf();
 });
-if (shown && !dirty && saved.clocks) go('show'); else { shown = shown || null; go('build'); }
-requestAnimationFrame(frame);
+// 残りのファイルを読み終えてから始める。
+addEventListener('DOMContentLoaded', () => { if (view === 'build') { if (shown && !dirty && saved.clocks) go('show'); else go('build'); } requestAnimationFrame(frame); });

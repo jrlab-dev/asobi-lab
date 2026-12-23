@@ -78,6 +78,19 @@ footer .main { flex: 1.35; font-size: 18px; }
 .playing .tabs, .playing #tray { visibility: hidden; }
 .playing #display-next { display: none; }
 #display-bar p { min-height: 48px; }
+#display-bar button { flex: 1 1 auto; padding-inline: 5px; white-space: nowrap; }
+@media (max-width: 360px) { #display-bar button { font-size: 13px; } }
+#stand-bar, #stand-sound { display: none; }
+.stand header, .stand #display-bar { display: none !important; }
+body.stand { grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: #1c1a2a; }
+body.stand #stage { grid-area: 1 / 1; }
+.stand:not(.stand-bar) #stage { cursor: none; }
+.stand-bar #stand-bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); background: rgba(40, 26, 30, .72); }
+#stand-bar button { flex: 0 1 132px; padding-inline: 8px; white-space: nowrap; min-height: 50px; }
+#stand-bar p { flex: 1 0 100%; margin: 0; font-size: 13px; color: #fff3d8; text-align: center; }
+.stand #stand-sound:not([hidden]) { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; display: block; width: max-content; max-width: 92%; margin: 0; padding: 5px 14px; transform: translateX(-50%); font-size: 13px; color: #fff3d8; background: rgba(40, 26, 30, .6); border-radius: 16px; pointer-events: none; }
+dialog ol { margin: 8px 0; padding-left: 1.5em; } dialog ol li { padding: 3px 0; margin: 0; background: none; }
+dialog .wide { width: 100%; margin-top: 6px; }
 .playing #slots { display: none; }
 #shelf { position: fixed; inset: 0; z-index: 10; display: none; grid-template-rows: auto minmax(0, 1fr); background: #f4e4c4; }
 [data-view=shelf] #shelf { display: grid; }
