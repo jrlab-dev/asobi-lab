@@ -26,7 +26,7 @@ let clocks = (Array.isArray(saved.clocks) ? saved.clocks : []).filter((d) => d &
 let found = (Array.isArray(saved.found) ? saved.found : []).filter((id) => Object.hasOwn(SECRETS, id));
 let design = tidy(saved.draft), dirty = Boolean(saved.dirty);
 let shown = clocks.find((d) => d.id === saved.shown) || null;
-let view = 'build', back = 'build', tab = 'parts', slot = SLOT_KEYS.find((k) => !design.slots[k]) || 'top', chip = 'body';
+let view = 'build', back = 'build', tab = 'parts', slot = SLOT_KEYS.find((k) => !design.slots[k]) || 'top', chip = 'body', page = 0;
 let show = null, startedAt = 0, silence = null, audio = null, handledHour = '', fit = { x: 0, y: 0, s: 1 }, quietUntil = 0;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -133,7 +133,7 @@ function slotButtons() {
     const b = el('button', { type: 'button', className: `slot${id ? '' : ' empty'}${slot === key ? ' chosen' : ''}` }, el('span', { textContent: size < 52 ? '' : SLOT_NAMES[key] }));
     Object.assign(b.style, { left: `${fit.x + p.x * fit.s}px`, top: `${fit.y + p.y * fit.s}px`, width: `${size}px`, height: `${size}px` });
     b.dataset.slot = key; b.setAttribute('aria-label', `${SLOT_NAMES[key]}：${id ? PARTS[id].name : 'あき'}`); b.setAttribute('aria-pressed', slot === key);
-    b.onclick = () => { slot = key; refresh(); };
+    b.onclick = () => { slot = key; if (id) page = Math.floor(PART_ORDER.indexOf(id) / PAGE); refresh(); };
     if (id) drag(b, () => partPicture(id, 84), (x, y) => { const to = slotAt(x, y); if (to) swap(key, to); }, hoverSlot);
     wrap.append(b); if (focus === key) b.focus({ preventScroll: true });
   }
@@ -168,20 +168,24 @@ function drag(node, image, drop, hover) {
 addEventListener('click', (e) => { if (performance.now() < quietUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 const pick = (on, make) => { const b = make; b.type = 'button'; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); return b; };
+// 本物のからくり時計でよく見かける順。めずらしいものほど後ろに置く。
+const PART_ORDER = ['bird', 'dance', 'wheel', 'parade', 'striker', 'wood', 'band', 'rooster', 'smith', 'moon', 'ship', 'ball', 'sand', 'goats', 'steam', 'peacock'];
+const PAGE = 8;
 const trays = {
   body() {
     return [el('div', { className: 'grid bodies' }, ...Object.keys(BODIES).map((id) => pick(design.body === id, el('button', { onclick: () => change(() => { design.body = id; }) },
       clockPicture({ ...design, body: id, slots: {} }, 100, 140), BODIES[id].name, el('small', { textContent: BODIES[id].trick })))))];
   },
   parts() {
-    const grid = el('div', { className: 'grid parts' }, ...Object.keys(PARTS).map((id) => {
+    const grid = el('div', { className: 'grid parts' }, ...PART_ORDER.slice(page * PAGE, page * PAGE + PAGE).map((id) => {
       const b = pick(design.slots[slot] === id, el('button', { onclick: () => put(slot, id) }, partPicture(id), PARTS[id].short));
       b.setAttribute('aria-label', PARTS[id].name);
       drag(b, () => partPicture(id, 84), (x, y) => { const to = slotAt(x, y); if (to) put(to, id); }, hoverSlot); return b;
     }));
     const off = el('button', { type: 'button', textContent: 'はずす', disabled: !design.slots[slot], onclick: () => change(() => { delete design.slots[slot]; }) });
+    const pages = Math.ceil(PART_ORDER.length / PAGE), turn = el('button', { type: 'button', className: 'turn', textContent: `ほか ${page + 1}/${pages} ▶`, ariaLabel: `ほかの しかけを みる（${page + 1}/${pages}ページ）`, onclick: () => { page = (page + 1) % pages; refresh(); } });
     const now = design.slots[slot];
-    return [grid, el('div', { className: 'row' }, el('p', { textContent: now ? `${SLOT_NAMES[slot]}：${PARTS[now].name}（${PARTS[now].from}）` : `「${SLOT_NAMES[slot]}」に つける しかけを えらぼう` }), off)];
+    return [grid, el('div', { className: 'row' }, el('p', { textContent: now ? `${SLOT_NAMES[slot]}：${PARTS[now].short}（${PARTS[now].from}）` : `「${SLOT_NAMES[slot]}」の しかけを えらぼう` }), off, turn)];
   },
   order() {
     const keys = design.order.filter((k) => k === 'body' || design.slots[k]); if (!keys.includes(chip)) chip = 'body';

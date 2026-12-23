@@ -71,7 +71,9 @@ function lamp(c, x, y, r, color) { const g = c.createRadialGradient(x, y, 0, x, 
 
 function drawClock(c, design, date, show, t, still) {
   const k = COLORS[design.color], body = design.body, slots = design.slots;
-  const act = show && show.acts.body;
+  const act = show && show.acts.body, warp = show && !still && show.secrets.find((s) => s.id === 'warp' && t > s.at && t < s.until);
+  // 「じかんの まほう」では針が12時間ぶん一気に回り、元の時刻に戻る。
+  if (warp) date = new Date(date.getTime() + 432e5 * progress(t, warp.at + 0.5, warp.until - 0.6));
   const open = act ? progress(t, act.at + 0.1, act.at + (body === 'tower' ? 2 : 1.4)) * (1 - progress(t, show.close + 0.3, show.close + 1.7)) : 0;
   const place = (key) => slotPlace(body, key, open);
   const tick = still ? 0 : Math.sin(date.getTime() / 1000 * Math.PI);
@@ -227,6 +229,28 @@ function drawSecrets(c, show, t, place, still) {
       const a = v * 2.6, x = B.x + Math.cos(a) * 82 * fly, y = B.y - 18 + Math.sin(a) * 50 * fly;
       for (let i = 0; i < 12; i++) { const q = (v * 0.45 + i / 12) % 1, X = B.x + Math.sin(i * 2.1 + q * 3) * (34 + q * 62), Y = B.y + 10 - q * 128; c.globalAlpha = on * (1 - q); oval(c, X, Y, 5.4, 4.2, ['#e8705f', '#4d9b8d', '#e39a3f'][i % 3], -0.3); line(c, X + 4.6, Y, X + 4.6, Y - 17, 2, ['#e8705f', '#4d9b8d', '#e39a3f'][i % 3]); line(c, X + 4.6, Y - 17, X + 12, Y - 13, 2.6, ['#e8705f', '#4d9b8d', '#e39a3f'][i % 3]); }
       c.globalAlpha = on; placed(c, mix(A.x, x, fly), mix(A.y, y, fly), 0, 1, () => { c.scale(Math.sin(a) > 0 && fly > 0.9 ? -1.25 : 1.25, 1.25); bird(c, still ? 0.4 : Math.abs(Math.sin(v * 10)), Math.abs(Math.sin(v * 5))); });
+    }
+    if (s.id === 'voyage') {
+      c.fillStyle = 'rgba(24,30,66,.5)'; c.fillRect(-400, -200, 1200, 1100);
+      for (let i = 0; i < 26; i++) star(c, (i * 83) % 400, 20 + (i * 137) % 470, 4 + i % 3 * 1.6 + (still ? 0 : Math.sin(v * 4 + i)), '#ffe9a8');
+      disc(c, 318, 86, 40, '#f6e7b4'); disc(c, 330, 74, 7, '#e2cd8f'); disc(c, 306, 98, 5, '#e2cd8f');
+      const q = progress(u, 0.2, 4.1), x = still ? 200 : mix(A.x, 200, Math.min(1, q * 3)) + Math.sin(q * TAU) * 120 * Math.sin(q * Math.PI), y = still ? 180 : mix(A.y, 170, Math.sin(q * Math.PI)) + Math.sin(v * 3) * 6;
+      for (let i = 0; i < 5; i++) { c.globalAlpha = on * 0.55; oval(c, x - 44 + i * 22, y + 24 + Math.sin(v * 4 + i) * 3, 17, 6, '#dbe8f5'); } c.globalAlpha = on;
+      placed(c, x, y, still ? 0 : Math.sin(v * 3) * 0.13, 1.9, () => sailShip(c));
+    }
+    if (s.id === 'acorn') for (let i = 0; i < 30; i++) {
+      const q = still ? (i * 0.137) % 1 : (v - i * 0.09) / 1.5; if (q <= 0 || q >= 1.35) continue;
+      const x = 14 + (i * 89) % 374, y = q < 1 ? -20 + q * q * 540 : 520 - Math.sin((q - 1) / 0.35 * Math.PI) * 34;
+      placed(c, x, y, (i % 2 ? 1 : -1) * q * 4, 1.25, () => { if (i % 4 === 3) { oval(c, 0, 0, 10, 5, '#d9813f'); line(c, -11, 0, 9, 0, 1.2, '#a85a2c'); return; } oval(c, 0, 3, 6, 8, '#c98946'); oval(c, 0, -3, 7.4, 4.6, '#7d5236'); line(c, 0, -6, 0, -10, 2, '#7d5236'); oval(c, -2, 4, 1.3, 3, '#efc080'); });
+    }
+    if (s.id === 'warp') for (let i = 0; i < 12; i++) {
+      const a = i * TAU / 12 + v * 0.9, r = (150 + (i % 2) * 34) * ease(u / 0.9), x = 200 + Math.cos(a) * r, y = 262 + Math.sin(a) * r * 1.2;
+      if (i % 3 === 0) { disc(c, x, y, 20, '#ecbf5d'); disc(c, x, y, 16.5, '#fff6df'); line(c, x, y, x + Math.sin(v * 9 + i) * 12, y - Math.cos(v * 9 + i) * 12, 2.4, '#4c342b'); line(c, x, y, x + Math.sin(v * 1.4 + i) * 8, y - Math.cos(v * 1.4 + i) * 8, 3, '#cd5c4b'); }
+      else { c.globalAlpha = on * 0.85; star(c, x, y, 9, ['#ffd34f', '#8fd3e8'][i % 2], 4); c.globalAlpha = on; }
+    }
+    if (s.id === 'concert') {
+      for (const p of [A, B]) for (let i = 0; i < 12; i++) { const a = i * TAU / 12 + v * 0.7, r = 66 * ease(u / 0.8) + Math.sin(v * 5 + i) * 4; placed(c, p.x + Math.cos(a) * r, p.y - 4 + Math.sin(a) * r * 0.86, a, 1, () => { for (let j = 0; j < 5; j++) disc(c, Math.cos(j * TAU / 5) * 4.6, Math.sin(j * TAU / 5) * 4.6, 4, ['#f3a6c4', '#ffd15c', '#8fd3e8', '#fff6df'][i % 4]); disc(c, 0, 0, 3, '#e8705f'); }); }
+      for (let i = 0; i < 16; i++) { const q = (v * 0.34 + i / 16) % 1, x = 20 + (i * 97) % 362, y = 500 - q * 480; c.globalAlpha = on * Math.sin(q * Math.PI); const col = ['#e8705f', '#4d9b8d', '#e39a3f'][i % 3]; oval(c, x, y, 6, 4.6, col, -0.3); line(c, x + 5, y, x + 5, y - 19, 2.2, col); line(c, x + 5, y - 19, x + 13, y - 15, 2.8, col); }
     }
     if (s.id === 'ride') {
       for (let i = 0; i < 7; i++) { const q = clamp01((v - i * 0.13) / 1); if (q > 0 && q < 1) disc(c, mix(A.x, B.x, q), mix(A.y, B.y + 20, q) - Math.abs(Math.sin(q * Math.PI * 3)) * 34, 7, ['#f0665a', '#ffd15c', '#8fd3e8'][i % 3]); }
