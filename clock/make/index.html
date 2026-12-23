@@ -7,7 +7,13 @@
 <meta name="description" content="鳩時計、文字板が割れる時計、のびる時計塔。しかけを自由に組み合わせて、自分だけのからくり時計を作るゲームです。カノンや四季の春など、クラシック曲も選べます。">
 <meta name="theme-color" content="#5a3a30">
 <link rel="icon" href="../../favicon.png">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="からくり時計">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body data-view="build">
 <header>
@@ -18,6 +24,8 @@
 <main id="stage">
   <canvas id="clock" role="img" aria-label="つくっている からくり時計"></canvas>
   <div id="slots"></div>
+  <div id="stand-bar"><p id="stand-note" hidden>がめんが きえるときは、せっていの じどうロックを「なし」に してください。</p><button id="stand-run" type="button" class="main">うごかす</button><button id="stand-end" type="button">おわる</button></div>
+  <p id="stand-sound">がめんに ふれると おとも なります</p>
 </main>
 <section id="tools" aria-label="どうぐ">
   <div class="tabs" role="tablist">
@@ -36,6 +44,7 @@
 <div id="display-bar">
   <p><b id="display-name"></b><span id="display-next"></span></p>
   <button id="display-run" type="button" class="main">うごかす</button>
+  <button id="display-stand" type="button">おきどけい</button>
   <button id="display-edit" type="button">なおす</button>
   <button id="display-shelf" type="button">たなへ</button>
 </div>
@@ -54,6 +63,7 @@
 <script src="songs.js?v=2"></script>
 <script src="sound.js?v=3"></script>
 <script src="body.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
+<script src="stand.js?v=4"></script>
 </body>
 </html>
