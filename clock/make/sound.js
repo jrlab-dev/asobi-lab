@@ -38,10 +38,14 @@ function makeShow(design, hour, found = []) {
   const secrets = findSecrets(design).sort((a, b) => found.includes(a.id) - found.includes(b.id)).slice(0, 2)
     .map((s, i) => ({ ...s, at: at + 0.3 + i * 4.8, until: at + 4.7 + i * 4.8 }));
   if (secrets.length) at = secrets[secrets.length - 1].until + 0.3;
+  // クラシック曲は、出番が終わったあとの切りのよい所まで演奏してから時を打つ。
+  const song = SONGS[design.song], begin = 0.3, together = at;
+  const cut = song && (song.cuts.find((c) => c[0] + begin >= at) || song.cuts[song.cuts.length - 1]);
+  if (song) at = Math.max(at, cut[0] + begin + (cut[1] ? 1.3 : 0.5));
   const finale = at, count = hour % 12 || 12, gap = Math.min(1, 8 / Math.max(1, count - 1));
   const strikes = Array.from({ length: count }, (_, i) => finale + 0.8 + i * gap);
   const close = strikes[count - 1] + 1.7;
-  const show = { design, hour, acts, secrets, finale, strikes, close, end: close + 2.1, sounds, hits: {} };
+  const show = { design, hour, acts, secrets, together, finale, strikes, close, end: close + 2.1, sounds, hits: {} };
   for (const key of SLOT_KEYS) {
     const act = acts[key], part = act && PARTS[design.slots[key]];
     if (!part) continue;
@@ -49,24 +53,42 @@ function makeShow(design, hour, found = []) {
     show.hits[key] = part.hits.length ? own.concat(strikes) : [];
     own.forEach((h, i) => sounds.push({ at: h, type: design.slots[key], i }));
     if (part.ticks) for (let h = 0.4; h < step - 0.1; h += part.ticks) sounds.push({ at: act.at + h, type: design.slots[key], i: Math.round(h / part.ticks) });
-    if (design.slots[key] === 'dance') [72, 76, 79, 84, 79, 84, 88].forEach((note, i) => sounds.push({ at: act.at + 0.3 + i * 0.3, type: 'spark', note }));
+    if (design.slots[key] === 'dance' && !song) [72, 76, 79, 84, 79, 84, 88].forEach((note, i) => sounds.push({ at: act.at + 0.3 + i * 0.3, type: 'spark', note }));
   }
   for (const s of secrets) {
     const notes = { bath: [79, 76, 79, 76, 84, 81, 79], dawn: [67, 72, 76, 79, 76, 79, 84], firework: [72, 84, 76, 88, 79, 91, 96],
       fountain: [72, 74, 76, 79, 81, 84, 88], song: [76, 79, 84, 83, 79, 81, 84], ride: [72, 76, 74, 77, 76, 79, 84] }[s.id];
-    notes.forEach((note, i) => sounds.push({ at: s.at + 0.5 + i * 0.5, type: 'spark', note }));
+    if (!song) notes.forEach((note, i) => sounds.push({ at: s.at + 0.5 + i * 0.5, type: 'spark', note }));
     if (s.id === 'bath') [1.6, 2.2, 2.8].forEach((h) => sounds.push({ at: s.at + h, type: 'wheel', i: 1 }));
     if (s.id === 'firework') [1, 2, 3].forEach((h) => sounds.push({ at: s.at + h, type: 'boom' }));
   }
   const birds = SLOT_KEYS.some((k) => design.slots[k] === 'bird');
   strikes.forEach((h) => { sounds.push({ at: h, type: 'strike' }); if (birds) sounds.push({ at: h, type: 'bird', quiet: true }); });
+  if (song) {
+    sounds.push(...songNotes(song, cut).map((e) => ({ ...e, at: e.at + begin })));
+    // 出番のあとは、曲の拍に合わせてみんなで動く。たたく役だけ小さく音も出す。
+    const team = SLOT_KEYS.filter((k) => acts[k] && PARTS[design.slots[k]].hits.length), step2 = song.beat * Math.ceil(0.9 / song.beat);
+    for (let n = Math.ceil((together + 0.5 - begin) / step2), i = 0; team.length && begin + n * step2 < finale - 0.9; n++, i++) {
+      const key = team[i % team.length], h = begin + n * step2; show.hits[key].push(h);
+      if (['striker', 'smith'].includes(design.slots[key])) sounds.push({ at: h, type: design.slots[key], i: n, quiet: true });
+    }
+  }
   const { tune, beat } = SOUNDS[design.sound];
-  for (let h = 0.3, i = 0; h < finale - 0.2; i++) {
+  for (let h = 0.3, i = 0; !song && h < finale - 0.2; i++) {
     const [note, len] = tune[i % tune.length];
     sounds.push({ at: h, type: 'tune', note, len: len * beat }); h += len * beat;
   }
   [60, 64, 67, 72].forEach((note, i) => sounds.push({ at: close + 0.2 + i * 0.12, type: 'spark', note: note + 12 }));
   return show;
+}
+// 曲を音の並びに広げる。cut で終わり、必要なら主和音で締める。
+function songNotes(song, cut) {
+  const list = [], read = (row, type) => {
+    for (let i = 0, t = 0; i < row.length; i += 3) { t += row[i] / 100; if (t >= cut[0] - 0.02) break; list.push({ at: t, type, note: row[i + 1], len: Math.min(row[i + 2] / 100, cut[0] - t) }); }
+  };
+  read(song.tune, 'tune'); read(song.back, 'back');
+  if (cut[1]) { cut[1].forEach((note) => list.push({ at: cut[0], type: 'tune', note, len: 0.8 })); cut[2].forEach((note) => list.push({ at: cut[0], type: 'back', note, len: 0.8 })); }
+  return list;
 }
 
 // しかけ1つぶんの、いまの動き。
@@ -123,15 +145,16 @@ function playShow(context, show, from = 0) {
   const bell = (at, f, v, d) => [[0.5, 0.25, 1.1], [1, 1, 1], [1.2, 0.25, 0.7], [2.005, 0.4, 0.5], [2.98, 0.18, 0.25]].forEach(([r, l, k]) => tone(at, f * r, v * l, d * k));
   const box = (at, note, v) => { tone(at, hz(note), v, 1.3); tone(at, hz(note) * 2, v * 0.25, 0.7); tone(at, hz(note) * 4.02, v * 0.18, 0.2); };
   const pipe = (at, note, v, len) => { tone(at, hz(note), v, 0.12, { type: 'triangle', attack: 0.035, hold: len }); tone(at, hz(note) * 2, v * 0.18, 0.1, { attack: 0.03, hold: len }); };
-  const kind = show.design.sound;
+  const kind = show.design.sound, song = SONGS[show.design.song];
   const play = {
-    tune: (a, e) => kind === 'bell' ? bell(a, hz(e.note), 0.12, 1.5) : kind === 'box' ? box(a, e.note, 0.12) : pipe(a, e.note, 0.1, Math.max(0.06, e.len - 0.1)),
+    tune: (a, e) => kind === 'bell' ? (song ? bell(a, hz(e.note - 12), 0.11, Math.min(1.3, 0.45 + e.len)) : bell(a, hz(e.note), 0.12, 1.5)) : kind === 'box' ? box(a, e.note, 0.12) : pipe(a, e.note, 0.1, Math.max(0.06, e.len - 0.1)),
+    back: (a, e) => { tone(a, hz(e.note), 0.042, 0.25 + Math.min(0.9, e.len), { attack: 0.006 }); tone(a, hz(e.note) * 2, 0.012, 0.3); },
     strike: (a) => kind === 'bell' ? bell(a, hz(48), 0.3, 2.6) : kind === 'box' ? [72, 76, 79].forEach((n) => box(a, n, 0.12)) : (bell(a, hz(60), 0.14, 1.4), pipe(a, 67, 0.09, 0.2)),
     spark: (a, e) => box(a, e.note, 0.11),
     bird: (a, e) => { const v = e.quiet ? 0.08 : 0.16; pipe(a, 79, v, 0.1); pipe(a + 0.25, 76, v, 0.16); },
     rooster: (a, e) => (e.i ? [[0, 74, 0.1], [0.16, 79, 0.45]] : [[0, 72, 0.06], [0.15, 74, 0.06], [0.3, 81, 0.5]]).forEach(([d, n, l]) => { tone(a + d, hz(n), 0.07, 0.16, { type: 'sawtooth', attack: 0.03, hold: l, to: hz(n - 2) }); tone(a + d, hz(n), 0.08, 0.14, { attack: 0.03, hold: l }); }),
-    striker: (a) => bell(a, hz(67), 0.2, 1.6),
-    smith: (a, e) => [[1, 0.09], [2.76, 0.07], [5.4, 0.035]].forEach(([r, v]) => tone(a, (e.i % 2 ? 620 : 740) * r, v, 0.32, { attack: 0.003 })),
+    striker: (a, e) => bell(a, hz(67), e.quiet ? 0.05 : 0.2, e.quiet ? 0.7 : 1.6),
+    smith: (a, e) => [[1, 0.09], [2.76, 0.07], [5.4, 0.035]].forEach(([r, v]) => tone(a, (e.i % 2 ? 620 : 740) * r, v * (e.quiet ? 0.3 : 1), 0.32, { attack: 0.003 })),
     parade: (a, e) => { tone(a, e.i % 2 ? 190 : 140, 0.16, 0.1, { to: 80 }); noise(a, 1800, 0.05, 0.07); },
     wheel: (a) => { noise(a, 900, 0.09, 0.9); tone(a, 420, 0.03, 0.14, { to: 760 }); },
     ball: (a, e) => { tone(a, 900 + (e.i % 4) * 160, 0.09, 0.09, { attack: 0.003 }); tone(a, 1900, 0.035, 0.05, { attack: 0.003 }); },
@@ -139,8 +162,18 @@ function playShow(context, show, from = 0) {
     rise: (a) => { for (let i = 0; i < 8; i++) tone(a + i * 0.16, 260 + i * 34, 0.06, 0.08, { type: 'triangle', attack: 0.004 }); noise(a, 300, 0.07, 1.4); },
     boom: (a) => { tone(a, 150, 0.2, 0.5, { to: 45 }); noise(a + 0.03, 2600, 0.07, 0.8); },
   };
-  for (const e of show.sounds) if (e.at >= from - 0.03) play[e.type](Math.max(0, e.at - from), e);
+  // 曲は音が多いので、少し先のぶんだけを順に用意する。
+  const queue = show.sounds.filter((e) => e.at >= from - 0.03).sort((a, b) => a.at - b.at), offline = Boolean(context.startRendering);
+  let next = 0, timer = 0;
+  const feed = () => {
+    const passed = context.currentTime - now, reach = offline ? Infinity : passed + 2.5;
+    for (; next < queue.length && queue[next].at - from < reach; next++) { const at = queue[next].at - from; if (at > passed - 0.1) play[queue[next].type](Math.max(0, passed, at), queue[next]); }
+    if (next >= queue.length) clearInterval(timer);
+  };
+  if (!offline) timer = setInterval(feed, 300);
+  feed();
   return () => {
+    clearInterval(timer);
     const time = context.currentTime;
     output.gain.setTargetAtTime(0, time, 0.02);
     for (const v of voices) try { v.stop(time + 0.15); } catch { /* 終わった音 */ }

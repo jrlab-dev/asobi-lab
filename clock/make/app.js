@@ -1,11 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const STORE = 'karakuri_make_v1';
-const blank = () => ({ id: null, name: '', body: 'chalet', color: 'wood', sound: 'bell', slots: { top: 'bird' }, order: ['body', 'top', 'in', 'left', 'right', 'base'] });
+const blank = () => ({ id: null, name: '', body: 'chalet', color: 'wood', sound: 'bell', song: '', slots: { top: 'bird' }, order: ['body', 'top', 'in', 'left', 'right', 'base'] });
 const SAMPLES = [
-  { name: 'もりの はとどけい', body: 'chalet', color: 'wood', sound: 'flute', slots: { top: 'bird', in: 'dance', left: 'striker', right: 'rooster' }, order: ['top', 'left', 'right', 'body', 'in', 'base'] },
-  { name: 'さくらの まるどけい', body: 'round', color: 'sakura', sound: 'box', slots: { top: 'rooster', in: 'ball', left: 'striker', base: 'dance' }, order: ['body', 'in', 'left', 'top', 'base', 'right'] },
-  { name: 'よぞらの とけいとう', body: 'tower', color: 'night', sound: 'bell', slots: { top: 'striker', in: 'parade', left: 'wheel', right: 'bird', base: 'smith' }, order: ['base', 'left', 'right', 'body', 'in', 'top'] },
+  { name: 'もりの はとどけい', body: 'chalet', color: 'wood', sound: 'flute', song: 'haru', slots: { top: 'bird', in: 'dance', left: 'striker', right: 'rooster' }, order: ['top', 'left', 'right', 'body', 'in', 'base'] },
+  { name: 'さくらの まるどけい', body: 'round', color: 'sakura', sound: 'box', song: 'canon', slots: { top: 'rooster', in: 'ball', left: 'striker', base: 'dance' }, order: ['body', 'in', 'left', 'top', 'base', 'right'] },
+  { name: 'よぞらの とけいとう', body: 'tower', color: 'night', sound: 'bell', song: 'joy', slots: { top: 'striker', in: 'parade', left: 'wheel', right: 'bird', base: 'smith' }, order: ['base', 'left', 'right', 'body', 'in', 'top'] },
 ];
 // 保存データが欠けていても、必ず組み立てられる形に整える。
 function tidy(d) {
@@ -14,6 +14,7 @@ function tidy(d) {
   if (Object.hasOwn(BODIES, d.body)) out.body = d.body;
   if (Object.hasOwn(COLORS, d.color)) out.color = d.color;
   if (Object.hasOwn(SOUNDS, d.sound)) out.sound = d.sound;
+  if (Object.hasOwn(SONGS, d.song)) out.song = d.song;
   out.id = d.id || null; out.name = String(d.name || '').slice(0, 14);
   for (const k of SLOT_KEYS) if (d.slots && Object.hasOwn(PARTS, d.slots[k])) out.slots[k] = d.slots[k];
   out.order = [...new Set([...(Array.isArray(d.order) ? d.order : []).filter((k) => base.order.includes(k)), ...base.order])];
@@ -47,7 +48,7 @@ addEventListener('pointerup', wake, true); addEventListener('keydown', wake, tru
 // 演出
 const elapsed = () => (performance.now() - startedAt) / 1000;
 function start(d, hour, from = 0) {
-  stop(); show = makeShow(d, hour, found); startedAt = performance.now() - from * 1000;
+  hush(); stop(); show = makeShow(d, hour, found); startedAt = performance.now() - from * 1000;
   document.body.classList.add('playing'); wake(); buttons();
 }
 function stop() {
@@ -73,6 +74,7 @@ function narrate(t) {
     if (act.key === 'in' && show.acts.body.at > act.at) return say('なかで なにか うごいてる…！');
     return say(PARTS[show.design.slots[act.key]].name);
   }
+  if (show.design.song && t >= show.together && t < show.finale) return say(`♪ ${SONGS[show.design.song].name}`);
   const rung = show.strikes.filter((h) => t >= h).length;
   say(rung && t < show.close ? `${rung}` : '');
 }
@@ -202,9 +204,11 @@ const trays = {
       el('div', { className: 'row' }, el('p', { textContent: `ひだりから じゅんに うごきます。いま：${chip === 'body' ? BODIES[design.body].trick : PARTS[design.slots[chip]].name}` }))];
   },
   look() {
-    return [el('div', { className: 'looks' }, el('p', { textContent: 'おと' }),
+    const song = SONGS[design.song];
+    return [el('div', { className: 'looks' },
+      el('button', { type: 'button', className: 'song', onclick: chooseSong }, el('span', { textContent: '♪ きょく' }), el('b', { textContent: song ? song.name : 'いつもの きょく' }), el('span', { textContent: 'えらぶ ▶' })),
       ...Object.keys(SOUNDS).map((id) => pick(design.sound === id, el('button', { textContent: SOUNDS[id].name, onclick: () => { change(() => { design.sound = id; }); taste(); } }))),
-      el('p', { textContent: 'いろ' }), el('div', { className: 'colors' }, ...Object.keys(COLORS).map((id) => {
+      el('div', { className: 'colors' }, ...Object.keys(COLORS).map((id) => {
         const swatch = el('i'); swatch.style.background = `linear-gradient(90deg, ${COLORS[id].roof} 34%, ${COLORS[id].wall} 34% 68%, ${COLORS[id].accent} 68%)`;
         return pick(design.color === id, el('button', { onclick: () => change(() => { design.color = id; }) }, swatch, COLORS[id].name));
       })))];
@@ -213,11 +217,22 @@ const trays = {
 // 音を選んだときの短い試し聞き
 let tasting = null;
 function taste() {
-  wake(); if (tasting) tasting();
-  if (audio) tasting = playShow(audio, { design, sounds: SOUNDS[design.sound].tune.slice(0, 6).reduce((a, [note, len]) => { const beat = SOUNDS[design.sound].beat; a.push({ at: a.end || 0, type: 'tune', note, len: len * beat }); a.end = (a.end || 0) + len * beat; return a; }, []) });
+  wake(); hush();
+  const song = SONGS[design.song];
+  if (audio && song) tasting = playShow(audio, { design, sounds: songNotes(song, [8]) });
+  else if (audio) tasting = playShow(audio, { design, sounds: SOUNDS[design.sound].tune.slice(0, 6).reduce((a, [note, len]) => { const beat = SOUNDS[design.sound].beat; a.push({ at: a.end || 0, type: 'tune', note, len: len * beat }); a.end = (a.end || 0) + len * beat; return a; }, []) });
+}
+function hush() { if (tasting) tasting(); tasting = null; }
+function chooseSong() {
+  const list = el('div', { className: 'songs' });
+  const fill = () => list.replaceChildren(...['', ...Object.keys(SONGS)].map((id) => pick(design.song === id, el('button', { onclick: () => {
+    change(() => { design.song = id; }); taste(); [...list.children].forEach((b, i) => { const on = ['', ...Object.keys(SONGS)][i] === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  } }, id ? SONGS[id].name : 'いつもの きょく', el('small', { textContent: id ? SONGS[id].by : 'みじかい きょく' })))));
+  fill();
+  ask('きょくを えらぼう', [el('p', { textContent: 'おすと きけます。クラシックは、かね・オルゴール・ふえの どの おとでも なります。' }), list], [['これに する', hush, true]]);
 }
 function refresh() {
-  if (tab === 'order' || tab !== 'look') { if (tasting) tasting(); tasting = null; }
+  if (tab !== 'look') hush();
   document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   const old = $('tray'), index = old.contains(document.activeElement) ? [...old.querySelectorAll('button')].indexOf(document.activeElement) : -1;
   old.replaceChildren(...trays[tab]());
@@ -228,7 +243,7 @@ const counts = () => { $('secret-count').textContent = `${found.length}/${Object
 
 // 画面
 function go(next) {
-  stop(); view = next; document.body.dataset.view = next; handledHour = '';
+  hush(); stop(); view = next; document.body.dataset.view = next; handledHour = '';
   (next === 'show' ? $('display-next').parentNode : $('tools')).append($('caption'));
   if (next === 'show') $('display-name').textContent = shown.name;
   canvas.setAttribute('aria-label', next === 'show' ? shown.name : 'つくっている からくり時計');
