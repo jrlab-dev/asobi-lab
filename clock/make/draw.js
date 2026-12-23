@@ -51,11 +51,30 @@ const animals = {
   tanuki: { fur: '#a9825f', ear: 'round', muzzle: '#f0dcc0', mask: '#6b4c3b', wear: '#5b7f95' },
   mole: { fur: '#75676f', ear: 'none', muzzle: '#e6b8ad', wear: '#cf5f4d', hat: '#cf5f4d' },
 };
+// 入れ替えられるキャラクター。「しかけ.だれ」の形。
+const ROLES = {
+  'bird.bird': 'とり', 'dance.pink': 'ピンク', 'dance.blue': 'みずいろ', 'parade.rabbit': 'うさぎ', 'parade.fox': 'きつね', 'parade.frog': 'かえる', 'parade.cat': 'ねこ', 'parade.tanuki': 'たぬき',
+  'striker.mole': 'もぐら', 'wood.bear': 'くま', 'band.fox': 'きつね', 'band.bear': 'くま', 'band.rabbit': 'うさぎ', 'rooster.rooster': 'にわとり', 'smith.tanuki': 'たぬき', 'sand.cat': 'ねこ', 'steam.duck': 'あひる',
+};
+// なかまの一覧（pals.js が入れる）と、いま描いている時計の配役。
+const pals = {}, playing = { part: '', cast: {} };
+function withCast(part, cast, paint) { const old = { ...playing }; Object.assign(playing, { part, cast: cast || {} }); try { paint(); } finally { Object.assign(playing, old); } }
+const guest = (who, part = playing.part) => pals[playing.cast[`${part}.${who}`]];
+// なかまの絵を、x を中心に、bottom を下の端にして枠へ収める。
+function paintPal(c, pal, x, bottom, w, h, turn = 0, stretch = 0) {
+  const k = Math.min(w / pal.img.width, h / pal.img.height), W = pal.img.width * k, H = pal.img.height * k;
+  c.save(); c.translate(x, bottom); c.rotate(turn); c.scale(1 - stretch * 0.5, 1 + stretch); c.imageSmoothingQuality = 'high'; c.drawImage(pal.img, -W / 2, -H, W, H); c.restore();
+}
 function animal(c, name, hands = [[-11, -8], [11, -8]], squash = 0) {
-  const a = animals[name];
+  const a = animals[name], pal = guest(name);
+  if (pal && pal.kind === 'body') {
+    // 手は無いので、手の高さの差で傾き、上げた分だけ伸びる。
+    const [l, r] = [hands[0][1], hands[1][1]]; return paintPal(c, pal, 0, 1, 34, 42, Math.max(-0.24, Math.min(0.24, (r - l) * 0.018)), Math.max(-0.08, Math.min(0.12, (-8 - (l + r) / 2) * 0.01)) - squash * 0.2);
+  }
   c.save(); c.scale(1 + squash * 0.12, 1 - squash * 0.2);
   oval(c, -5, -1, 4.4, 2.6, a.fur); oval(c, 5, -1, 4.4, 2.6, a.fur);
   oval(c, 0, -9, 9, 9.5, a.wear || a.fur);
+  if (pal) paintPal(c, pal, 0, -12, 29, 29); else {
   for (const s of [-1, 1]) {
     if (a.ear === 'round') disc(c, s * 7.4, -30, 3.9, a.fur);
     if (a.ear === 'long') { oval(c, s * 4.2, -36, 2.7, 8, a.fur, s * 0.12); oval(c, s * 4.2, -36, 1.2, 5.6, '#f0b9b8', s * 0.12); }
@@ -75,17 +94,22 @@ function animal(c, name, hands = [[-11, -8], [11, -8]], squash = 0) {
   if (a.muzzle) oval(c, 0, -20.4, 1.3, 0.9, '#4a3940');
   c.beginPath(); c.arc(0, -18.8, 1.9, 0.25, Math.PI - 0.25); c.strokeStyle = '#4a3940'; c.lineWidth = 0.8; c.lineCap = 'round'; c.stroke();
   if (a.hat) { shape(c, [[-8.6, -29], [8.6, -29], [3, -42]], a.hat); oval(c, 0, -29, 9.4, 2, '#f4e2bf'); disc(c, 3, -42, 2.2, '#f4e2bf'); }
+  }
   hands.forEach(([x, y], i) => line(c, i ? 7 : -7, -11, x, y, 4, a.wear || a.fur));
   hands.forEach(([x, y]) => disc(c, x, y, 2.3, a.fur));
   c.restore();
 }
 function bird(c, flap = 0, call = 0) {
+  const pal = guest('bird', 'bird');
+  if (pal && pal.kind === 'body') return paintPal(c, pal, 0, 12, 30, 34, -flap * 0.22, call * 0.08);
   shape(c, [[-9, 1], [-21, -4], [-20, 5]], '#3f8297');
   oval(c, 0, 0, 11.5, 8.6, '#5aa6b8', -0.12); oval(c, 2.4, 3, 7.6, 5, '#f6e3b8', -0.12);
+  if (pal) paintPal(c, pal, 7, 2, 21, 21, 0, call * 0.08); else {
   disc(c, 8, -8, 6.8, '#5aa6b8');
   shape(c, [[13.6, -9.4 - call * 2], [21, -8 - call * 3.4], [13.6, -7]], '#eaa23f');
   shape(c, [[13.6, -7.2], [20, -6.6 + call * 3.6], [13, -5]], '#cf7f2c');
   disc(c, 10, -9.6, 1.5, '#2f2a36'); disc(c, 10.5, -10.1, 0.5, '#fff'); disc(c, 6.6, -5.8, 1.7, 'rgba(240,140,120,.6)');
+  }
   placed(c, -1, -2, -flap * 1.3, 1, () => oval(c, -5, 0, 8.4, 4.6, '#3f8297', -0.15));
 }
 function pathAt(points, v) {
@@ -134,6 +158,8 @@ const PARTS = {
       }
       c.globalAlpha = 1;
       placed(c, 0, 12 - rise * 2, -call * 0.13, 1.02, () => {
+        const pal = guest('rooster');
+        if (pal && pal.kind === 'body') return paintPal(c, pal, 0, 8, 46, 50, 0, call * 0.1);
         for (const [i, col] of ['#3e8577', '#cf5f4d', '#58a08e', '#e88f4c'].entries()) {
           c.beginPath(); c.moveTo(-9, -12); c.bezierCurveTo(-18, -34 + i * 6, -33, -34 + i * 7, -33 + i, -12 + i * 5);
           c.bezierCurveTo(-27, -22 + i * 5, -20, -13 + i * 3, -9, -6); c.fillStyle = col; c.fill();
@@ -141,10 +167,12 @@ const PARTS = {
         line(c, -3, 0, -3, 7, 2, '#d98831'); line(c, 5, 0, 5, 7, 2, '#d98831');
         oval(c, 0, -10, 16, 12, '#efbe4f', -0.25);
         c.beginPath(); c.moveTo(2, -8); c.quadraticCurveTo(5, -31, 14, -37); c.quadraticCurveTo(23, -33, 16, -7); c.fillStyle = '#efbe4f'; c.fill();
+        if (pal) paintPal(c, pal, 14, -21, 27, 26, 0, call * 0.1); else {
         disc(c, 15, -33, 7.4, '#f6cd66');
         for (const [x, y] of [[10, -40], [15, -42.4], [20, -40]]) disc(c, x, y, 3.5, '#d64f43');
         shape(c, [[21, -35 - call * 2], [30, -33 - call * 5], [21, -31]], '#df812c'); shape(c, [[21, -31.6], [28, -30 + call * 4], [20, -29]], '#b9651f');
         oval(c, 19, -25, 2.7, 4.4, '#d64f43'); disc(c, 17.4, -34.8, 1.5, '#33272d');
+        }
         placed(c, -1, -14, 0.1 + call * (s.still ? 0 : 1.25), 1, () => { oval(c, -7, 3, 11, 6.4, '#d99a35', -0.1); oval(c, -6, 1.4, 8, 3.6, '#f3cf79', -0.1); });
       });
     },

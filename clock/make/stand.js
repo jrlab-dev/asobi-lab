@@ -37,7 +37,7 @@ addEventListener('appinstalled', () => { installer = null; });
 
 // iPhone・iPadのアイコンは保存場所が別なので、時計の設計をアドレスにのせて渡す。名前はサーバーに送られない # の後ろに置く。
 function carryURL(d) {
-  const { name, ...rest } = copyOf(d);
+  const { name, cast, ...rest } = copyOf(d); // なかまの写真は渡せないので、配役ものせない
   return `?${new URLSearchParams({ stand: 1, clock: JSON.stringify(rest) })}#${encodeURIComponent(name)}`;
 }
 function takeCarried(query) {
@@ -56,7 +56,7 @@ function iconGuide() {
   if (apple) {
     document.querySelector('link[rel=manifest]')?.remove(); history.replaceState(null, '', carryURL(shown));
     $('dialog').addEventListener('close', () => history.replaceState(null, '', location.pathname), { once: true });
-    return ask('アイコンを おく', [steps(['この まどを ひらいた まま、ブラウザの「きょうゆう」ボタン（□に ↑）を おす', '「ホーム画面に追加」を えらぶ', '「追加」を おす']), last, el('p', { textContent: 'アイコンには いまの とけいが はいります。あとで なおしたときは、もういちど おいてください。' })], [['とじる', null, true]]);
+    return ask('アイコンを おく', [steps(['この まどを ひらいた まま、ブラウザの「きょうゆう」ボタン（□に ↑）を おす', '「ホーム画面に追加」を えらぶ', '「追加」を おす']), last, el('p', { textContent: 'アイコンには いまの とけいが はいります。あとで なおしたときは、もういちど おいてください。' }), ...(Object.values(shown.cast || {}).some((id) => pals[id]) ? [el('p', { textContent: 'しゃしんの なかまは アイコンには はいりません。アイコンから ひらいて「おわる」→「なおす」→「なかま」で、もういちど いれてください。' })] : [])], [['とじる', null, true]]);
   }
   ask('アイコンを おく', [steps(['ブラウザの メニュー（︙）を ひらく', '「ホーム画面に追加」か「インストール」を えらぶ']), last], [['とじる', () => {}, true]]);
 }
