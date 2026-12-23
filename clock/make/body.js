@@ -77,7 +77,7 @@ function drawClock(c, design, date, show, t, still) {
   const open = act ? progress(t, act.at + 0.1, act.at + (body === 'tower' ? 2 : 1.4)) * (1 - progress(t, show.close + 0.3, show.close + 1.7)) : 0;
   const place = (key) => slotPlace(body, key, open);
   const tick = still ? 0 : Math.sin(date.getTime() / 1000 * Math.PI);
-  const part = (key) => { if (slots[key]) { const p = place(key); placed(c, p.x, p.y, 0, p.s, () => PARTS[slots[key]].draw(c, partState(show, key, t, still))); } };
+  const part = (key) => { if (slots[key]) { const p = place(key); placed(c, p.x, p.y, 0, p.s, () => withCast(slots[key], design.cast, () => PARTS[slots[key]].draw(c, partState(show, key, t, still)))); } };
   const fitted = (key) => { niche(c, place(key), k, slots[key]); part(key); };
   const inside = (x, y, w, h) => {
     box(c, x, y, w, h, 6, '#2b3350'); lamp(c, x + w / 2, y + h / 2, w * 0.6, 'rgba(255,205,120,.5)');
@@ -180,7 +180,7 @@ function drawClock(c, design, date, show, t, still) {
     c.restore(); fitted('top');
     box(c, 100, 398, 200, 9, 3, k.dark); box(c, 0, 538, 400, 10, 4, k.dark);
   }
-  if (show) drawSecrets(c, show, t, place, still);
+  if (show) withCast('', design.cast, () => drawSecrets(c, show, t, place, still));
   c.restore();
 }
 

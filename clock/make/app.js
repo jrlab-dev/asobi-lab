@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const STORE = 'karakuri_make_v1';
-const blank = () => ({ id: null, name: '', body: 'chalet', color: 'wood', sound: 'bell', song: '', slots: { top: 'bird' }, order: ['body', 'top', 'in', 'left', 'right', 'base'] });
+const blank = () => ({ id: null, name: '', body: 'chalet', color: 'wood', sound: 'bell', song: '', cast: {}, slots: { top: 'bird' }, order: ['body', 'top', 'in', 'left', 'right', 'base'] });
 const SAMPLES = [
   { name: 'もりの はとどけい', body: 'chalet', color: 'wood', sound: 'flute', song: 'haru', slots: { top: 'bird', in: 'dance', left: 'striker', right: 'rooster' }, order: ['top', 'left', 'right', 'body', 'in', 'base'] },
   { name: 'さくらの まるどけい', body: 'round', color: 'sakura', sound: 'box', song: 'canon', slots: { top: 'rooster', in: 'ball', left: 'striker', base: 'dance' }, order: ['body', 'in', 'left', 'top', 'base', 'right'] },
@@ -9,7 +9,7 @@ const SAMPLES = [
 ];
 // 保存データが欠けていても、必ず組み立てられる形に整える。
 function tidy(d) {
-  const base = blank(), out = { ...base, slots: {} };
+  const base = blank(), out = { ...base, slots: {}, cast: {} };
   if (!d || typeof d !== 'object') return base;
   if (Object.hasOwn(BODIES, d.body)) out.body = d.body;
   if (Object.hasOwn(COLORS, d.color)) out.color = d.color;
@@ -17,6 +17,7 @@ function tidy(d) {
   if (Object.hasOwn(SONGS, d.song)) out.song = d.song;
   out.id = d.id || null; out.name = String(d.name || '').slice(0, 14);
   for (const k of SLOT_KEYS) if (d.slots && Object.hasOwn(PARTS, d.slots[k])) out.slots[k] = d.slots[k];
+  for (const r of Object.keys(ROLES)) if (d.cast && typeof d.cast[r] === 'string' && Object.hasOwn(d.cast, r)) out.cast[r] = d.cast[r];
   out.order = [...new Set([...(Array.isArray(d.order) ? d.order : []).filter((k) => base.order.includes(k)), ...base.order])];
   return out;
 }
@@ -73,7 +74,8 @@ function narrate(t) {
   if (act) {
     if (act.key === 'body') return say(BODIES[show.design.body].trick);
     if (act.key === 'in' && show.acts.body.at > act.at) return say('なかで なにか うごいてる…！');
-    return say(PARTS[show.design.slots[act.key]].name);
+    const part = show.design.slots[act.key], cast = show.design.cast || {}, names = [...new Set(Object.keys(ROLES).filter((r) => r.startsWith(`${part}.`) && pals[cast[r]]).map((r) => pals[cast[r]].name))];
+    return say(names.length ? `${names.slice(0, 2).join('・')}${names.length > 2 ? 'たち' : ''} とうじょう！` : PARTS[part].name);
   }
   if (show.design.song && t >= show.together && t < show.finale) return say(`♪ ${SONGS[show.design.song].name}`);
   const rung = show.strikes.filter((h) => t >= h).length;
