@@ -16,6 +16,10 @@ const SECRETS = {
   fountain: { pair: ['ball', 'wheel'], name: 'きんの ふんすい', hint: 'ころがる たまが、みずを くむ わに のったら？' },
   song: { pair: ['bird', 'dance'], name: 'うたと ダンス', hint: 'おどる ふたりは、うたって くれる こを まっている。' },
   ride: { pair: ['ball', 'dance'], name: 'たまのり', hint: 'おどる ふたりの あしもとに、ころころ くるものは？' },
+  voyage: { pair: ['ship', 'moon'], name: 'つきよの こうかい', hint: 'ふねは、よるの そらも すすめる らしい。' },
+  acorn: { pair: ['goats', 'wood'], name: 'どんぐりの あめ', hint: 'こつんこと、とんとん。もりの きが ゆれるよ。' },
+  warp: { pair: ['sand', 'steam'], name: 'じかんの まほう', hint: 'すなどけいに じょうきの ちからを あげると、はりが…？' },
+  concert: { pair: ['peacock', 'band'], name: 'はなの えんそうかい', hint: 'がくたいの まえで、はねを ひろげたいのは だれ？' },
 };
 const SLOT_KEYS = ['top', 'in', 'left', 'right', 'base'];
 
@@ -50,14 +54,14 @@ function makeShow(design, hour, found = []) {
     const act = acts[key], part = act && PARTS[design.slots[key]];
     if (!part) continue;
     const own = part.hits.map((h) => act.at + h);
-    show.hits[key] = part.hits.length ? own.concat(strikes) : [];
+    show.hits[key] = part.hits.length ? own.concat(part.slow ? strikes.slice(0, 1) : strikes) : [];
     own.forEach((h, i) => sounds.push({ at: h, type: design.slots[key], i }));
     if (part.ticks) for (let h = 0.4; h < step - 0.1; h += part.ticks) sounds.push({ at: act.at + h, type: design.slots[key], i: Math.round(h / part.ticks) });
-    if (design.slots[key] === 'dance' && !song) [72, 76, 79, 84, 79, 84, 88].forEach((note, i) => sounds.push({ at: act.at + 0.3 + i * 0.3, type: 'spark', note }));
+    if (['dance', 'moon', 'peacock'].includes(design.slots[key]) && !song) (design.slots[key] === 'moon' ? [84, 79, 76, 79, 84, 88, 91] : [72, 76, 79, 84, 79, 84, 88]).forEach((note, i) => sounds.push({ at: act.at + 0.3 + i * 0.3, type: 'spark', note }));
   }
   for (const s of secrets) {
     const notes = { bath: [79, 76, 79, 76, 84, 81, 79], dawn: [67, 72, 76, 79, 76, 79, 84], firework: [72, 84, 76, 88, 79, 91, 96],
-      fountain: [72, 74, 76, 79, 81, 84, 88], song: [76, 79, 84, 83, 79, 81, 84], ride: [72, 76, 74, 77, 76, 79, 84] }[s.id];
+      fountain: [72, 74, 76, 79, 81, 84, 88], song: [76, 79, 84, 83, 79, 81, 84], voyage: [72, 79, 76, 84, 79, 88, 84], acorn: [84, 81, 79, 76, 77, 74, 72], warp: [72, 76, 79, 84, 88, 91, 96], concert: [72, 72, 79, 79, 81, 84, 88], ride: [72, 76, 74, 77, 76, 79, 84] }[s.id];
     if (!song) notes.forEach((note, i) => sounds.push({ at: s.at + 0.5 + i * 0.5, type: 'spark', note }));
     if (s.id === 'bath') [1.6, 2.2, 2.8].forEach((h) => sounds.push({ at: s.at + h, type: 'wheel', i: 1 }));
     if (s.id === 'firework') [1, 2, 3].forEach((h) => sounds.push({ at: s.at + h, type: 'boom' }));
@@ -67,12 +71,13 @@ function makeShow(design, hour, found = []) {
   if (song) {
     sounds.push(...songNotes(song, cut).map((e) => ({ ...e, at: e.at + begin })));
     // 出番のあとは、曲の拍に合わせてみんなで動く。たたく役だけ小さく音も出す。
-    const team = SLOT_KEYS.filter((k) => acts[k] && PARTS[design.slots[k]].hits.length), step2 = song.beat * Math.ceil(0.9 / song.beat);
+    const team = SLOT_KEYS.filter((k) => acts[k] && PARTS[design.slots[k]].hits.length && !PARTS[design.slots[k]].slow), step2 = song.beat * Math.ceil(0.9 / song.beat);
     for (let n = Math.ceil((together + 0.5 - begin) / step2), i = 0; team.length && begin + n * step2 < finale - 0.9; n++, i++) {
       const key = team[i % team.length], h = begin + n * step2; show.hits[key].push(h);
-      if (['striker', 'smith'].includes(design.slots[key])) sounds.push({ at: h, type: design.slots[key], i: n, quiet: true });
+      if (['striker', 'smith', 'wood', 'goats'].includes(design.slots[key])) sounds.push({ at: h, type: design.slots[key], i: n, quiet: true });
     }
   }
+  for (const key of SLOT_KEYS) if (acts[key] && PARTS[design.slots[key]].slow) for (let h = together + 1.5; h < finale - 1.2; h += 3) show.hits[key].push(h);
   const { tune, beat } = SOUNDS[design.sound];
   for (let h = 0.3, i = 0; !song && h < finale - 0.2; i++) {
     const [note, len] = tune[i % tune.length];
@@ -105,10 +110,10 @@ function partState(show, key, t, still) {
   const ran = (T) => T <= act.at ? 0 : area((T - act.at) / 0.8) * 0.8 + Math.max(0, Math.min(T, shut) - act.at - 0.8) + (T > shut ? 0.5 - area(1 - (T - shut)) : 0);
   let since = 99;
   for (const h of hits) if (t >= h) since = Math.min(since, t - h);
-  const isBird = show.design.slots[key] === 'bird', isDance = show.design.slots[key] === 'dance';
+  const isBird = show.design.slots[key] === 'bird', isShip = show.design.slots[key] === 'ship', isDance = show.design.slots[key] === 'dance';
   return {
-    on, u, still, since, leaving: t > shut,
-    away: isBird ? during('bath', 'song') : 0, ride: isDance ? during('ride') : 0, cheer: during('dawn'),
+    on, u, still, since, count: hits.filter((h) => t >= h).length, leaving: t > shut,
+    away: isBird ? during('bath', 'song') : isShip ? during('voyage') : 0, ride: isDance ? during('ride') : 0, cheer: during('dawn'),
     near: (before, after) => still ? 0 : hits.reduce((v, h) => Math.max(v, bump(t, h, before, after)), 0),
     turn(speed, notch) {
       if (still) return 0;
@@ -158,6 +163,13 @@ function playShow(context, show, from = 0) {
     parade: (a, e) => { tone(a, e.i % 2 ? 190 : 140, 0.16, 0.1, { to: 80 }); noise(a, 1800, 0.05, 0.07); },
     wheel: (a) => { noise(a, 900, 0.09, 0.9); tone(a, 420, 0.03, 0.14, { to: 760 }); },
     ball: (a, e) => { tone(a, 900 + (e.i % 4) * 160, 0.09, 0.09, { attack: 0.003 }); tone(a, 1900, 0.035, 0.05, { attack: 0.003 }); },
+    wood: (a, e) => { const v = e.quiet ? 0.35 : 1; tone(a, 330, 0.16 * v, 0.09, { type: 'triangle', attack: 0.002, to: 190 }); noise(a, 1100, 0.12 * v, 0.09); },
+    ship: (a, e) => { noise(a, 420, 0.06, 1.1); if (e.i % 2) tone(a + 0.1, 210, 0.02, 0.3, { type: 'triangle', attack: 0.08, to: 250 }); },
+    peacock: (a) => { [76, 79, 84, 88].forEach((n, i) => box(a - 0.15 + i * 0.07 > 0 ? a - 0.15 + i * 0.07 : a, n, 0.07)); },
+    goats: (a, e) => { const v = e.quiet ? 0.35 : 1; tone(a, 520, 0.15 * v, 0.08, { type: 'triangle', attack: 0.002, to: 360 }); tone(a + 0.02, 780, 0.05 * v, 0.06, { attack: 0.002 }); },
+    sand: (a) => { noise(a, 700, 0.06, 0.4); tone(a + 0.45, 240, 0.08, 0.08, { type: 'triangle', attack: 0.003 }); noise(a + 0.55, 5200, 0.035, 1.2); },
+    steam: (a) => { noise(a, 3200, 0.07, 0.8); [67, 72, 76].forEach((n) => tone(a, hz(n), 0.045, 0.22, { type: 'triangle', attack: 0.05, hold: 0.35 })); },
+    band: (a, e) => { tone(a, 150, 0.16, 0.13, { attack: 0.003, to: 85 }); noise(a, 2400, 0.03, 0.06); if (!song) { pipe(a, [72, 76, 79, 84][e.i % 4], 0.07, 0.3); pipe(a, [64, 67, 72, 76][e.i % 4], 0.04, 0.3); } },
     open: (a) => { noise(a, 500, 0.07, 0.5); [67, 72, 76].forEach((n, i) => box(a + i * 0.13, n, 0.1)); },
     rise: (a) => { for (let i = 0; i < 8; i++) tone(a + i * 0.16, 260 + i * 34, 0.06, 0.08, { type: 'triangle', attack: 0.004 }); noise(a, 300, 0.07, 1.4); },
     boom: (a) => { tone(a, 150, 0.2, 0.5, { to: 45 }); noise(a + 0.03, 2600, 0.07, 0.8); },

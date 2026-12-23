@@ -1,4 +1,4 @@
-// 絵の道具と、どの場所にも付けられる8つのしかけ。しかけは縦横およそ100、床が y=44 の枠に描く。
+// 絵の道具と、どの場所にも付けられるしかけの前半8つ。しかけは縦横およそ100、床が y=44 の枠に描く。
 const TAU = Math.PI * 2;
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const ease = (v) => { v = clamp01(v); return v * v * (3 - 2 * v); };
@@ -95,8 +95,8 @@ function pathAt(points, v) {
 
 /*
  * draw(c, s): s.on 出番の開き具合 / s.u 出番からの秒 / s.near(前,後) 打つ瞬間の山 / s.since 最後に打ってからの秒
- * s.turn(秒, 刻み) 止まるときに元の位置へ戻る回転量 / s.away ひみつの動きで留守 / s.still 動きを減らす
- * hits: 出番のなかで打つ秒。音も同じ秒を使う。
+ * s.turn(秒, 刻み) 止まるときに元の位置へ戻る回転量 / s.away ひみつの動きで留守 / s.still 動きを減らす / s.count 打った回数
+ * hits: 出番のなかで打つ秒。音も同じ秒を使う。slow は続けて打てないしかけ（時報では1回だけ動く）。
  */
 const PARTS = {
   bird: {
@@ -282,4 +282,4 @@ const PARTS = {
     },
   },
 };
-const REST = { on: 0, u: 0, since: 99, away: 0, ride: 0, cheer: 0, still: false, leaving: false, near: () => 0, turn: () => 0 };
+const REST = { on: 0, u: 0, count: 0, since: 99, away: 0, ride: 0, cheer: 0, still: false, leaving: false, near: () => 0, turn: () => 0 };
