@@ -77,50 +77,111 @@ function choosePhoto() {
   };
   input.click();
 }
-// 指で囲んで切り抜く。背景が透明な絵は、そのまま使う。
-function cutter(img) {
+// 背景を自動で消す係。使う間だけ起こし、窓を閉じたら片付ける。
+function cutHelper(photo, tell) {
+  const W = photo.width, H = photo.height; let worker = null, sent = false;
+  return {
+    async find(spot) {
+      if (!worker) { worker = new Worker('cut/worker.mjs?v=7', { type: 'module' }); sent = false; }
+      const k = Math.min(1, 640 / Math.max(W, H)), job = { points: [spot] };
+      if (!sent) { const small = el('canvas', { width: Math.max(1, Math.round(W * k)), height: Math.max(1, Math.round(H * k)) }), c = small.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(photo, 0, 0, small.width, small.height); job.bitmap = await createImageBitmap(small); }
+      const got = await new Promise((done, fail) => {
+        let clock; const wait = (ms) => { clearTimeout(clock); clock = setTimeout(() => fail(new Error('time')), ms); }; wait(60000);
+        worker.onerror = (e) => { clearTimeout(clock); fail(e); };
+        worker.onmessage = ({ data }) => { if (data.load) { wait(60000); tell(`じゅんび しています… ${Math.floor(data.load * 100)}%`); } else if (data.look) { wait(90000); tell('さがしています…'); } else { clearTimeout(clock); if (data.error) fail(new Error(data.error)); else done(data); } };
+        worker.postMessage(job, job.bitmap ? [job.bitmap] : []);
+      });
+      sent = true;
+      const raw = el('canvas', { width: got.width, height: got.height }), rc = raw.getContext('2d'), d = rc.createImageData(got.width, got.height);
+      for (let i = 0; i < got.values.length; i++) d.data[i * 4 + 3] = got.values[i] * 255; rc.putImageData(d, 0, 0);
+      // 大きさを戻してから、あいまいな境目をはっきりさせる。
+      const out = el('canvas', { width: W, height: H }), c = out.getContext('2d', { willReadFrequently: true }); c.imageSmoothingQuality = 'high'; c.drawImage(raw, 0, 0, W, H);
+      const m = c.getImageData(0, 0, W, H); let n = 0; for (let i = 3; i < m.data.length; i += 4) { const a = ease((m.data[i] / 255 - 0.4) / 0.25); m.data[i] = a * 255; if (a > 0.5) n++; }
+      // まわりの縁を半分以上ふくむなら、もの ではなく背景をつかんでいる。
+      let edge = 0; for (let x = 0; x < W; x++) edge += (m.data[x * 4 + 3] > 127) + (m.data[((H - 1) * W + x) * 4 + 3] > 127); for (let y = 0; y < H; y++) edge += (m.data[y * W * 4 + 3] > 127) + (m.data[(y * W + W - 1) * 4 + 3] > 127);
+      if (n < W * H * 0.002 || edge > (W + H)) return null;
+      c.putImageData(m, 0, 0); c.globalCompositeOperation = 'source-in'; c.drawImage(photo, 0, 0); return out;
+    },
+    stop() { if (worker) worker.terminate(); worker = null; },
+  };
+}
+const cutKept = async () => { try { return Boolean(await caches.match(new URL('cut/magic_touch.task', location.href).href)); } catch { return false; } };
+
+// 背景を自動で消すか、指で囲んで切り抜く。背景が透明な絵は、そのまま使う。
+async function cutter(img) {
   const k = Math.min(1, 1100 / Math.max(img.width, img.height)), W = Math.max(1, Math.round(img.width * k)), H = Math.max(1, Math.round(img.height * k));
   const photo = el('canvas', { width: W, height: H }), pc = photo.getContext('2d', { willReadFrequently: true }); pc.imageSmoothingQuality = 'high'; pc.drawImage(img, 0, 0, W, H);
   const px = pc.getImageData(0, 0, W, H).data; let holes = 0; for (let i = 3; i < px.length; i += 4) if (px[i] < 24) holes++;
   const clear = holes / (W * H) > 0.03, whole = [[0, 0], [W, 0], [W, H], [0, H]];
   const view = el('canvas', { width: W, height: H, className: 'cut' }), vc = view.getContext('2d'); view.setAttribute('role', 'img'); view.setAttribute('aria-label', 'えらんだ しゃしん。ゆびで かこんで きりぬきます');
-  const tip = el('p', {}), test = el('div', { className: 'test' }), kinds = el('div', { className: 'kinds' });
+  const tip = el('p', { className: 'tip' }), test = el('div', { className: 'test' }), kinds = el('div', { className: 'kinds' }), tools = el('div', { className: 'kinds' }); tip.setAttribute('aria-live', 'polite');
   const name = el('input', { maxLength: 8, placeholder: 'なまえ', enterKeyHint: 'done' }); name.setAttribute('aria-label', 'なかまの なまえ');
-  const useAll = el('button', { type: 'button', className: 'wide', textContent: 'かこまないで ぜんぶ つかう', hidden: clear, onclick: () => { loop = whole; made = true; settle(); } });
-  let loop = clear ? whole : [], made = clear, kind = 'body', result = null, finger = null, ok = null;
+  // auto＝背景を消した絵、aim＝次のタップで選び直す
+  let auto = null, aim = false, busy = '', closed = false, trouble = '';
+  let loop = [], made = false, kind = 'body', result = null, finger = null, ok = null;
+  const helper = cutHelper(photo, (text) => { busy = text; tip.textContent = text; });
+  const reset = () => { const use = clear || (auto && kind === 'body'); loop = use ? whole : []; made = use; };
   const path = (c, pts) => { c.beginPath(); if (pts === whole) c.rect(0, 0, W, H); else { const n = pts.length, mid = (i) => [(pts[i % n][0] + pts[(i + 1) % n][0]) / 2, (pts[i % n][1] + pts[(i + 1) % n][1]) / 2]; c.moveTo(...mid(0)); for (let i = 1; i <= n; i++) c.quadraticCurveTo(...pts[i % n], ...mid(i)); } c.closePath(); };
   const paint = () => {
-    vc.clearRect(0, 0, W, H); vc.drawImage(photo, 0, 0);
+    vc.clearRect(0, 0, W, H);
+    // 消した背景もうっすら見せて、足りない所を押せるようにする。
+    if (auto) { vc.globalAlpha = 0.22; vc.drawImage(photo, 0, 0); vc.globalAlpha = 1; }
+    vc.drawImage(auto || photo, 0, 0);
     if (loop.length < 2 || loop === whole) return;
-    if (made) { vc.fillStyle = 'rgba(50,28,28,.62)'; vc.beginPath(); vc.fillRect(0, 0, W, H); vc.save(); path(vc, loop); vc.clip(); vc.drawImage(photo, 0, 0); vc.restore(); path(vc, loop); }
+    if (made) { vc.fillStyle = 'rgba(50,28,28,.62)'; vc.fillRect(0, 0, W, H); vc.save(); path(vc, loop); vc.clip(); vc.drawImage(auto || photo, 0, 0); vc.restore(); path(vc, loop); }
     else { vc.beginPath(); loop.forEach((p) => vc.lineTo(...p)); }
     const w = Math.max(W, H) / 110; vc.lineJoin = vc.lineCap = 'round'; vc.lineWidth = w * 1.9; vc.strokeStyle = '#fff'; vc.stroke(); vc.lineWidth = w; vc.strokeStyle = '#e2602f'; vc.stroke();
   };
   const settle = () => {
-    paint(); result = made ? cutOut(photo, loop === whole ? null : (c) => path(c, loop), clear || loop !== whole) : null; if (made && !result) { made = false; loop = []; paint(); }
+    paint(); result = made ? cutOut(auto || photo, loop === whole ? null : (c) => path(c, loop), clear || Boolean(auto) || loop !== whole) : null; if (made && !result) { made = false; loop = []; paint(); }
     const spot = kind === 'face' ? 'かお' : 'からだ ぜんぶ';
-    tip.textContent = !result ? `${spot}を、ふちに そって ゆびで ぐるっと かこんでください。` : loop !== whole ? 'かきなおすときは、もういちど かこんでください。' : clear && kind === 'body' ? 'はいけいの ない えなので、そのまま つかえます。' : `${spot}だけに するときは、ゆびで かこんでください。`;
-    kinds.replaceChildren(...Object.keys(KINDS).map((id) => pick(kind === id, el('button', { textContent: KINDS[id], onclick: () => { if (kind !== id) { kind = id; loop = clear ? whole : []; made = clear; } settle(); } }))));
+    tip.textContent = busy || (aim ? 'のこしたい ものを、ポンと おしてください。' : trouble || (
+      auto && loop === whole && made ? 'はいけいを けしました。たりない ところは、ポンと おすと ふえます。'
+        : auto && !result ? 'つぎは、かおを ゆびで ぐるっと かこんでください。'
+          : !result ? `${spot}を、ゆびで ぐるっと かこんでください。${clear || kind === 'face' ? '' : 'はいけいは じどうでも けせます。'}`
+            : loop !== whole ? 'かきなおすときは、もういちど かこんでください。' : clear && kind === 'body' ? 'はいけいの ない えなので、そのまま つかえます。' : `${spot}だけに するときは、ゆびで かこんでください。`));
+    kinds.replaceChildren(...Object.keys(KINDS).map((id) => pick(kind === id, el('button', { textContent: KINDS[id], disabled: Boolean(busy), onclick: () => { if (kind !== id) { kind = id; trouble = ''; reset(); } settle(); } }))));
+    const tool = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, disabled: Boolean(busy), ...props });
+    tools.replaceChildren(...(clear ? [] : auto || aim ? [tool('べつの ものを えらぶ', () => { aim = true; auto = null; reset(); settle(); }), tool('しゃしんに もどす', () => { aim = false; auto = null; reset(); settle(); })]
+      : [tool('✨ じどうで けす', () => erase(null), { className: 'magic' }), tool('ぜんぶ つかう', () => { trouble = ''; loop = whole; made = true; settle(); })]));
     test.replaceChildren(...(result ? ['parade.rabbit', 'wood.bear', 'bird.bird'].map((role) => { pals['?'] = { img: result, kind }; const p = rolePicture(role, 74, { [role]: '?' }); delete pals['?']; return p; }) : []));
-    if (ok) ok.disabled = !result;
+    view.classList.toggle('busy', Boolean(busy)); if (ok) ok.disabled = !result || Boolean(busy);
+  };
+  // spot が無いときは真ん中を見る。追加で押した所は、いまの絵に足すだけにする。
+  const erase = async (spot) => {
+    if (busy) return; const before = auto; busy = 'じゅんび しています…'; aim = false; trouble = ''; settle();
+    try { const got = await helper.find(spot || [0.5, 0.5]); if (closed) return; if (got && before) { got.getContext('2d').globalCompositeOperation = 'source-over'; got.getContext('2d').drawImage(before, 0, 0); } if (got) { auto = got; note.hidden = true; } else if (before) trouble = 'そこは はいけい みたいです。べつの ところを おしてください。'; else aim = true; }
+    catch { if (closed) return; helper.stop(); trouble = 'じどうでは けせませんでした。ゆびで かこんでください。'; }
+    busy = ''; if (!trouble) reset(); settle();
   };
   const at = (e) => { const r = view.getBoundingClientRect(); return [Math.max(0, Math.min(W, (e.clientX - r.left) * W / r.width)), Math.max(0, Math.min(H, (e.clientY - r.top) * H / r.height))]; };
-  view.onpointerdown = (e) => { if (finger !== null || e.button) return; e.preventDefault(); finger = e.pointerId; view.setPointerCapture(finger); loop = [at(e)]; made = false; paint(); };
+  let held = null;
+  view.onpointerdown = (e) => { if (finger !== null || e.button || busy) return; e.preventDefault(); finger = e.pointerId; view.setPointerCapture(finger); held = { loop, made }; loop = [at(e)]; made = false; };
   view.onpointermove = (e) => { if (e.pointerId !== finger) return; const p = at(e), q = loop[loop.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) > Math.max(W, H) / 130) { loop.push(p); paint(); } };
   view.onpointerup = view.onpointercancel = (e) => {
     if (e.pointerId !== finger) return; finger = null;
-    const area = Math.abs(loop.reduce((s, p, i) => { const q = loop[(i + 1) % loop.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
-    made = loop.length > 5 && area > W * H * 0.004; if (!made) loop = clear ? whole : []; if (clear && !made) made = true; settle();
+    const area = Math.abs(loop.reduce((s, p, i) => { const q = loop[(i + 1) % loop.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2, tapped = loop.length < 4 && e.type === 'pointerup', spot = [loop[0][0] / W, loop[0][1] / H];
+    if (loop.length > 5 && area > W * H * 0.004) { made = true; aim = false; trouble = ''; }
+    else if (tapped && (aim || (auto && kind === 'body'))) { ({ loop, made } = held); return erase(spot); }
+    else ({ loop, made } = held);
+    settle();
   };
-  ask('なかまを つくる', [kinds, tip, view, useAll, test, name], [['やめる'], ['なかまに する', async () => {
+  const kept = !clear && await cutKept();
+  const note = el('p', { className: 'small', textContent: 'じどうは、はじめてのときだけ やく35MBを よみこみます。しゃしんは そとへ おくりません。', hidden: clear || kept });
+  // 先に中身を入れて、名前の欄に文字入力が開かないようにする。
+  reset(); settle();
+  ask('なかまを つくる', [kinds, tip, tools, view, note, test, name], [['やめる'], ['なかまに する', async () => {
     if (!result) return;
     const pal = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, name: name.value.trim() || `なかま ${Object.keys(pals).length + 1}`, kind, made: Date.now(), img: result };
     const blob = await new Promise((done) => result.toBlob(done, 'image/png')); pal.png = await blob.arrayBuffer();
-    pals[pal.id] = pal; const kept = await storePal(pal); tab = 'pals'; refresh();
-    if (kept) return palMenu(pal);
+    pals[pal.id] = pal; const stored = await storePal(pal); tab = 'pals'; refresh();
+    if (stored) return palMenu(pal);
     ask('ほぞん できませんでした', [el('p', { textContent: 'いまは つかえますが、とじると この なかまは きえます。きかいの あきようりょうを たしかめてください。' })], [['わかった', () => palMenu(pal), true]]);
   }, true]]);
+  $('dialog').addEventListener('close', () => { closed = true; helper.stop(); }, { once: true });
   ok = $('dialog').querySelector('.buttons .main'); view.style.aspectRatio = `${W} / ${H}`; view.style.setProperty('--w', W / H); settle();
+  // 一度使って部品がそろっている端末では、選んだらすぐ消す。
+  if (kept) erase(null);
 }
 // 囲んだ中だけを残し、余白を詰め、シールのような白いふちを付ける。
 function cutOut(photo, path, sticker) {

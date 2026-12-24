@@ -99,7 +99,14 @@ dialog .wide { width: 100%; margin-top: 6px; }
 .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
 .kinds .on { background: #ffe9ae; border-color: #d2762f; box-shadow: inset 0 0 0 1px #d2762f; }
 dialog .grid button { height: 74px; } dialog .grid canvas { width: 50px; height: 50px; }
-.cut { display: block; width: min(100%, calc(38dvh * var(--w, 1))); margin: 0 auto; border-radius: 8px; background: repeating-conic-gradient(#e8dcc6 0 25%, #fff 0 50%) 0 0 / 16px 16px; touch-action: none; cursor: crosshair; }
+.cut { display: block; width: min(100%, calc(34dvh * var(--w, 1))); margin: 0 auto; border-radius: 8px; background: repeating-conic-gradient(#e8dcc6 0 25%, #fff 0 50%) 0 0 / 16px 16px; touch-action: none; cursor: crosshair; }
+.cut.busy { opacity: .55; animation: look 1.2s ease-in-out infinite alternate; } @keyframes look { to { opacity: .85; } }
+.kinds:empty { display: none; } .kinds button { padding-inline: 6px; font-size: 14px; } .kinds .magic { color: #fff; background: #3e7477; border-color: #2a5659; } .kinds + .cut { margin-top: 8px; }
+dialog:has(.cut) .buttons { position: sticky; bottom: -18px; z-index: 1; margin: 8px -18px -18px; padding: 8px 18px 14px; background: #fffaf0; }
+dialog:has(.cut) button { padding-inline: 4px; white-space: nowrap; }
+@media (max-height: 480px) { dialog:has(.cut) { max-height: 97dvh; padding-top: 10px; } }
+dialog .tip { min-height: 2.7em; } dialog .small { margin: 4px 0; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .cut.busy { animation: none; } }
 .test { display: flex; justify-content: center; gap: 10px; margin: 8px 0; }
 .test canvas { width: 74px; height: 74px; background: #f0e2c6; border-radius: 10px; } .test:empty { display: none; }
 .playing #slots { display: none; }
