@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>からくり時計こうぼう｜あそびラボ</title>
 <meta name="description" content="鳩時計、文字板が割れる時計、のびる時計塔。しかけを自由に組み合わせて、自分だけのからくり時計を作るゲームです。カノンや四季の春など、クラシック曲も、お気に入りのぬいぐるみの写真も使えます。">
+<link rel="canonical" href="https://karakuri.jr-genius.jp/play/">
 <meta name="theme-color" content="#5a3a30">
 <link rel="icon" href="../../favicon.png">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -13,7 +14,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="からくり時計">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=107">
 </head>
 <body data-view="build">
 <header>
@@ -57,6 +58,7 @@
     <h3>みほん</h3><div id="samples" class="cards"></div>
   </div>
 </section>
+<a id="moved" href="https://karakuri.jr-genius.jp/play/">とけいと いっしょに、あたらしい ばしょへ ▶</a>
 <dialog id="dialog"><form method="dialog"></form></dialog>
 <noscript>このゲームは JavaScript を有効にすると遊べます。</noscript>
 <script src="draw.js?v=5"></script>
@@ -67,5 +69,11 @@
 <script src="app.js?v=6"></script>
 <script src="pals.js?v=7"></script>
 <script src="stand.js?v=5"></script>
+<script>
+// 作った時計の設計を # の後ろに付けて渡す。サーバーには送られない。
+document.getElementById('moved').onclick = (e) => {
+  try { const s = JSON.parse(localStorage.getItem('karakuri_make_v1')) || {}; const clocks = (s.clocks || []).map(({ cast, ...d }) => d); e.currentTarget.href = 'https://karakuri.jr-genius.jp/play/' + (clocks.length ? '#move=' + encodeURIComponent(JSON.stringify({ clocks, found: s.found || [] })) : ''); } catch { /* 時計なしで開く */ }
+};
+</script>
 </body>
 </html>
