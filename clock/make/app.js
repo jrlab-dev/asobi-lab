@@ -26,7 +26,9 @@ try { saved = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { /* 読め
 let clocks = (Array.isArray(saved.clocks) ? saved.clocks : []).filter((d) => d && d.id).map(tidy);
 let found = (Array.isArray(saved.found) ? saved.found : []).filter((id) => Object.hasOwn(SECRETS, id));
 let taken = (Array.isArray(saved.taken) ? saved.taken : []).filter((id) => typeof id === 'string');
-let design = tidy(saved.draft), dirty = Boolean(saved.dirty);
+// 初めて開いた人には、すぐ動かせる完成した見本から始めてもらう。
+const first = !saved.draft; let tried = false;
+let design = tidy(first ? { ...SAMPLES[0], name: '' } : saved.draft), dirty = Boolean(saved.dirty);
 let shown = clocks.find((d) => d.id === saved.shown) || null;
 let view = 'build', back = 'build', tab = 'parts', slot = SLOT_KEYS.find((k) => !design.slots[k]) || 'top', chip = 'body', page = 0;
 let show = null, startedAt = 0, silence = null, audio = null, handledHour = '', fit = { x: 0, y: 0, s: 1 }, quietUntil = 0;
@@ -52,6 +54,7 @@ const elapsed = () => (performance.now() - startedAt) / 1000;
 function start(d, hour, from = 0) {
   hush(); stop(); show = makeShow(d, hour, found); startedAt = performance.now() - from * 1000;
   document.body.classList.add('playing'); wake(); buttons();
+  if (first && !tried) { tried = true; if (view === 'build') refresh(); }
 }
 function stop() {
   if (silence) silence(); silence = null; show = null;
@@ -198,7 +201,8 @@ const trays = {
     const off = el('button', { type: 'button', textContent: 'はずす', disabled: !design.slots[slot], onclick: () => change(() => { delete design.slots[slot]; }) });
     const pages = Math.ceil(PART_ORDER.length / PAGE), turn = el('button', { type: 'button', className: 'turn', textContent: `ほか ${page + 1}/${pages} ▶`, ariaLabel: `ほかの しかけを みる（${page + 1}/${pages}ページ）`, onclick: () => { page = (page + 1) % pages; refresh(); } });
     const now = design.slots[slot];
-    return [grid, el('div', { className: 'row' }, el('p', { textContent: now ? `${SLOT_NAMES[slot]}：${PARTS[now].short}（${PARTS[now].from}）` : `「${SLOT_NAMES[slot]}」の しかけを えらぼう` }), off, turn)];
+    const guide = first && !dirty && !clocks.length && (tried ? 'しかけを かえてみよう！' : 'まず「うごかす」を おそう！');
+    return [grid, el('div', { className: 'row' }, el('p', { className: guide ? 'guide' : '', textContent: guide || (now ? `${SLOT_NAMES[slot]}：${PARTS[now].short}（${PARTS[now].from}）` : `「${SLOT_NAMES[slot]}」の しかけを えらぼう`) }), off, turn)];
   },
   order() {
     const keys = design.order.filter((k) => k === 'body' || design.slots[k]); if (!keys.includes(chip)) chip = 'body';
